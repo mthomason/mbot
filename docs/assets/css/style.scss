@@ -78,3 +78,68 @@ h1, h2, h3, h4, h5, h6 {
     width: -webkit-calc(45% - (30px / 2));
     width: calc(45% - 30px / 2);
 }
+
+/* Analytics consent banner */
+.analytics-consent {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 1000;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1rem;
+    align-items: center;
+    justify-content: center;
+    padding: 0.875rem 1.25rem;
+    background: #343a40;
+    border-top: 1px solid #495057;
+    box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.3);
+    color: #dee2e6;
+    font-size: 0.875rem;
+}
+
+.analytics-consent[hidden] {
+    display: none;
+}
+
+.analytics-consent p {
+    max-width: 46rem;
+    margin: 0;
+}
+
+.analytics-consent-actions {
+    display: flex;
+    flex: none;
+    gap: 0.5rem;
+}
+
+.analytics-consent button {
+    padding: 0.35rem 0.9rem;
+    border: 1px solid #495057;
+    border-radius: 6px;
+    background: #212529;
+    color: #dee2e6;
+    font: inherit;
+    cursor: pointer;
+}
+
+.analytics-consent button[data-consent="granted"] {
+    border-color: #74c0fc;
+    background: #74c0fc;
+    color: #212529;
+    font-weight: 600;
+}
+
+.analytics-consent button:hover {
+    border-color: #74c0fc;
+}
+
+/* Header button styled like the other nav links */
+.site-nav button.page-link {
+    background: none;
+    border: 0;
+    cursor: pointer;
+    font: inherit;
+    padding: 0;
+}

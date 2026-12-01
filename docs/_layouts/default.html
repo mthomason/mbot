@@ -15,6 +15,15 @@
 
     {%- include footer.html -%}
 
+    <div id="analytics-consent" class="analytics-consent" role="region" aria-label="Analytics cookies" hidden>
+      <p>This site uses Google Analytics to understand how it is used. You can accept or decline analytics cookies.</p>
+      <div class="analytics-consent-actions">
+        <button type="button" data-consent="granted">Accept</button>
+        <button type="button" data-consent="denied">Decline</button>
+      </div>
+    </div>
+    <script src="{{ "/assets/js/consent.js" | relative_url }}" defer></script>
+
   </body>
 
 </html>

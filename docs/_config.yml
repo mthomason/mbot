@@ -2,6 +2,11 @@ title: "mbot 💬🤖 — Documentation"
 description: "Setup, configuration, and usage documentation for mbot, a SvelteKit + FastAPI AI chatbot starter."
 baseurl: ""
 url: "https://mbot-docs.everydayapps.com"
+# Google Analytics 4 measurement ID. The tag is emitted by _includes/head.html
+# (via _includes/head-custom.html) with Consent Mode v2 defaults: storage is
+# denied only in the EEA, the UK, and Switzerland (matched by Google on IP),
+# and the banner that asks is shown to those timezones (see consent.js).
+google_analytics_ga4: G-5GXRMHKLR5
 twitter_username: MichaelThomason
 github_username: mthomason
 
