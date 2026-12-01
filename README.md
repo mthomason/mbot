@@ -249,4 +249,19 @@ This project is licensed under the MIT License. See the [LICENSE](LICENSE) file 
 
 ## Webfront
 
-This project has a webfront [here](https://mthomason.github.io/mbot/).
+- Website: [mbot.everydayapps.com](https://mbot.everydayapps.com)
+- Documentation: [mbot-docs.everydayapps.com](https://mbot-docs.everydayapps.com)
+
+## Hosting
+
+The project publishes two GitHub Pages sites:
+
+- **Marketing site** — <https://mbot.everydayapps.com>, from the
+  [`mthomason/mbot-site`](https://github.com/mthomason/mbot-site) repository
+  (Jekyll, built from `main`).
+- **Documentation** — <https://mbot-docs.everydayapps.com>, built from this
+  repository. The `Deploy docs` workflow renders this README as the home page
+  and deploys `docs/` with GitHub Actions whenever it changes.
+
+Both hostnames are CNAME records pointing at `mthomason.github.io`:
+`mbot` and `mbot-docs` under `everydayapps.com`.
