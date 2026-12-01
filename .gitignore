@@ -32,3 +32,7 @@ node_modules
 
 # VSCode settings and local history
 .history/
+
+# Superpowers design/plan artifacts (local only, never published)
+docs/superpowers/
+.superpowers/

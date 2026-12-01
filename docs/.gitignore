@@ -3,3 +3,6 @@ _site
 .jekyll-cache
 .jekyll-metadata
 vendor
+
+# Generated from ../../README.md by scripts/build_docs_site.sh
+index.md

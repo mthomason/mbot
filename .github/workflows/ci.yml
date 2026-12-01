@@ -164,6 +164,9 @@ jobs:
           bundler-cache: true
           working-directory: docs
 
+      - name: Generate docs page from README
+        run: bash ../scripts/build_docs_site.sh
+
       - name: Build Jekyll site
         run: bundle exec jekyll build
 
