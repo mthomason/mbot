@@ -217,9 +217,11 @@ python -m pytest
 
 ### Docs
 
+The docs home page is generated from this README, so build it first:
+
 ```bash
-cd docs
-bundle exec jekyll build
+bash scripts/build_docs_site.sh
+cd docs && bundle exec jekyll build
 ```
 
 ### Security audits
