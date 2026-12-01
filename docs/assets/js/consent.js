@@ -1,6 +1,6 @@
 /* Analytics consent banner: shows in consent regions with no stored choice, and
-   reopens from the header's Cookie settings control. The defaults and the
-   region/timezone lists live in _includes/head-custom.html. */
+   reopens from the footer's Cookie settings control. The defaults and the
+   region/timezone lists live in _includes/head_custom.html. */
 (function () {
 	function setupConsent() {
 		var banner = document.getElementById('analytics-consent');
