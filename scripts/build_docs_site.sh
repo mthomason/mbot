@@ -6,7 +6,7 @@ readme="$repo_root/README.md"
 output="$repo_root/docs/index.md"
 
 {
-  printf '%s\n' '---' 'layout: default' '---' ''
+  printf '%s\n' '---' 'layout: default' 'title: Overview' 'nav_order: 1' '---' ''
   sed -e 's#docs/assets/#assets/#g' \
       -e 's#](LICENSE)#](https://github.com/mthomason/mbot/blob/HEAD/LICENSE)#g' \
       "$readme"

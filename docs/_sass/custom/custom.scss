@@ -1,0 +1,67 @@
+// Styles for the analytics consent UI. Everything else uses the Just the Docs
+// light scheme (see _config.yml and _sass/custom/setup.scss).
+
+.cookie-settings-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: $link-color;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.analytics-consent {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1000;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0.875rem 1.25rem;
+  background: $body-background-color;
+  border-top: 1px solid #d9dde1;
+  box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.15);
+  color: $body-text-color;
+  font-size: 0.875rem;
+}
+
+.analytics-consent[hidden] {
+  display: none;
+}
+
+.analytics-consent p {
+  max-width: 46rem;
+  margin: 0;
+}
+
+.analytics-consent-actions {
+  display: flex;
+  flex: none;
+  gap: 0.5rem;
+}
+
+.analytics-consent button {
+  padding: 0.35rem 0.9rem;
+  border: 1px solid #d9dde1;
+  border-radius: 4px;
+  background: #f7f7f7;
+  color: $body-text-color;
+  font: inherit;
+  cursor: pointer;
+}
+
+.analytics-consent button[data-consent="granted"] {
+  border-color: $link-color;
+  background: $link-color;
+  color: #fff;
+  font-weight: 600;
+}
+
+.analytics-consent button:hover {
+  border-color: $link-color;
+}
