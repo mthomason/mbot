@@ -57,8 +57,8 @@ tests/                      Playwright specs and auth helper
 static/                     Static assets
 ```
 
-Routes: `/`, `/home`, `/chat`, `/account`, `/browser`, `/tools`, `/about`, and
-`/dev`.
+Routes: `/`, `/home`, `/chat`, `/setup`, `/account`, `/browser`, `/tools`,
+`/about`, and `/dev`.
 
 ## Chat architecture
 
@@ -151,6 +151,25 @@ disabled while signed out. This gating is **UX only**: the FastAPI backend
 verifies the ID token and remains the security boundary. Never rely on the
 frontend to authorize data access.
 
+Firebase initialization is skipped when the public config is incomplete.
+`src/lib/setupStatus.ts` classifies the `VITE_FIREBASE_*` values, and
+`+layout.svelte` renders `SetupPanel` instead of the app shell until they are
+complete. This keeps a keyless first run from throwing `auth/invalid-api-key`.
+
+## Setup status
+
+`/setup` is the first-run checklist. It reports:
+
+- Public config checks from `src/lib/setupStatus.ts` (compile-time; edit
+  `frontend/.env` and restart Vite).
+- Backend checks polled from `GET http://localhost:8000/setup/status` every
+  five seconds, plus a **Recheck** button. When the backend is unreachable the
+  page shows the uvicorn command.
+- Firebase and OpenAI console steps, environment templates, and run commands.
+
+The page never sends or stores credentials. `fetchBackendStatus` returns `null`
+for an unreachable or non-OK backend so the page can show a "not running" state.
+
 ### End-to-end auth seam
 
 Playwright cannot complete the Google popup. When the app is built with
@@ -188,6 +207,10 @@ Vitest covers the pure layers:
 - `src/lib/ChatClient.test.ts` — request payloads, auth headers, response
   mapping.
 - `src/lib/MessageBuilder.test.ts` — Markdown block building.
+- `src/lib/setupStatus.test.ts` — public-config states, backend mapping, and
+  fetch failure.
+- `src/stores/auth.store.test.ts` — Firebase is skipped when public config is
+  incomplete.
 
 ### End-to-end tests
 
@@ -202,8 +225,9 @@ detail, and delete endpoints as well as `POST /chat`. Use the helper in
 `tests/support/auth.ts` to sign in through the E2E stub.
 
 Covered flows include streaming, the agent tool display, the history sidebar,
-transcript replay, resume, delete, Back/Forward, sign-out reset, and a stale
-resume target after the server returns 404.
+transcript replay, resume, delete, Back/Forward, sign-out reset, a stale resume
+target after the server returns 404, and the setup page's incomplete, complete,
+unreachable, and recheck states.
 
 ## Extending the frontend
 
@@ -217,6 +241,7 @@ resume target after the server returns 404.
 | Add a conversation action (rename, pin) | `ChatClient` method, `ConversationList.svelte`, and `src/routes/chat/+page.svelte` |
 | Change the history sidebar | `src/components/ConversationList.svelte`, `src/routes/chat/+page.svelte` |
 | Change authentication | `src/stores/auth.store.ts`, `src/components/Login.svelte` |
+| Change setup detection or the setup page | `src/lib/setupStatus.ts`, `src/components/SetupPanel.svelte`, `src/routes/setup/+page.svelte` |
 | Add an end-to-end flow | `tests/*.spec.ts`; mock the backend with `page.route` |
 
 ### Adding a new stream event
