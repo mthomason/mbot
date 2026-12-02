@@ -22,7 +22,7 @@ export interface BackendSetupStatus {
 	checks: SetupCheck[];
 }
 
-interface PublicField {
+export interface PublicField {
 	id: string;
 	envKey: string;
 	label: string;
@@ -47,7 +47,7 @@ const BACKEND_SETUP_URL = "http://localhost:8000/setup/status";
 
 // Examples mirror frontend/.env.example. Values copied from the template are
 // placeholders, not configuration.
-const PUBLIC_FIELDS: PublicField[] = [
+export const PUBLIC_FIELDS: PublicField[] = [
 	{
 		id: "vite_firebase_api_key",
 		envKey: "VITE_FIREBASE_API_KEY",
@@ -98,6 +98,19 @@ const PUBLIC_FIELDS: PublicField[] = [
 		example: "G-XXXXXXXXXX"
 	}
 ];
+
+/**
+ * @description
+ * Render a frontend/.env template whose values the detector treats as
+ * placeholders, so the in-app instructions cannot drift from the checks.
+ * @returns {string}
+ */
+export function frontendEnvTemplate(): string {
+	return [
+		"# Copy to frontend/.env.",
+		...PUBLIC_FIELDS.map((field) => `${field.envKey}=${field.example}`)
+	].join("\n");
+}
 
 /**
  * @description

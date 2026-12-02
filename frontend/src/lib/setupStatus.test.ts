@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	checkPublicConfig,
 	fetchBackendStatus,
+	frontendEnvTemplate,
 	isPublicConfigComplete,
 	mapBackendStatus
 } from './setupStatus';
@@ -51,6 +52,27 @@ describe('checkPublicConfig', () => {
 
 	it('is complete when every required value is set', () => {
 		expect(isPublicConfigComplete(checkPublicConfig(VALID_ENV))).toBe(true);
+	});
+});
+
+describe('frontendEnvTemplate', () => {
+	it('uses values the detector treats as placeholders', () => {
+		const template = frontendEnvTemplate();
+		expect(template).toContain(
+			'VITE_FIREBASE_API_KEY=ABCDEFGHIJKLMNOPQRSTUVWXYZ-1234567890'
+		);
+
+		const env = Object.fromEntries(
+			template
+				.split('\n')
+				.filter((line) => line && !line.startsWith('#'))
+				.map((line) => {
+					const [key, ...rest] = line.split('=');
+					return [key, rest.join('=')];
+				})
+		);
+		const required = checkPublicConfig(env).filter((check) => check.required);
+		expect(required.every((check) => check.state === 'placeholder')).toBe(true);
 	});
 });
 

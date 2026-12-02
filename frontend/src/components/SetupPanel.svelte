@@ -4,6 +4,7 @@
 	import { resolve } from "$app/paths";
 	import {
 		fetchBackendStatus,
+		frontendEnvTemplate,
 		isPublicConfigReady,
 		publicConfigChecks,
 		type BackendSetupStatus,
@@ -173,13 +174,7 @@
 					<code class="font-bold">GOOGLE_PROJECT_ID_MBOT</code>.
 				</li>
 			</ol>
-			<pre class="overflow-x-auto rounded-lg bg-surface-200 p-4 text-sm dark:bg-surface-800"><code>VITE_FIREBASE_API_KEY=...
-VITE_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
-VITE_FIREBASE_PROJECT_ID=my-firebase-project-id
-VITE_FIREBASE_STORAGE_BUCKET=your-project.appspot.com
-VITE_FIREBASE_MESSAGING_SENDER_ID=000000000000
-VITE_FIREBASE_APP_ID=1:000000000000:web:0000000000000000000000
-VITE_FIREBASE_MEASUREMENT_ID=G-XXXXXXXXXX</code></pre>
+			<pre class="overflow-x-auto rounded-lg bg-surface-200 p-4 text-sm dark:bg-surface-800"><code>{frontendEnvTemplate()}</code></pre>
 		</section>
 
 		<section class="card space-y-3 p-6">
