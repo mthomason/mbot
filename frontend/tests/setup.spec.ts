@@ -132,7 +132,12 @@ test('reports an unreachable backend with the start command', async ({ page }) =
 
 	await page.goto('/setup');
 
-	await expect(page.getByText('Backend not reachable')).toBeVisible();
+	await expect(
+		page.getByText('Backend not reachable', { exact: true })
+	).toBeVisible();
+	await expect(page.getByTestId('setup-progress')).toContainText(
+		'backend not reachable'
+	);
 	await expect(
 		page
 			.locator('section', { hasText: 'Backend not reachable' })

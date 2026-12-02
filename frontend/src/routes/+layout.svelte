@@ -75,9 +75,7 @@
 			</div>
 		</AppBar>
 
-		{#if isPublicConfigReady}
-			<SetupBanner />
-		{/if}
+		<SetupBanner />
 
 		<!-- MAIN CONTENT ROW -->
 		<div class="flex flex-1">

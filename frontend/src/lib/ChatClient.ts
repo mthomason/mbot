@@ -64,8 +64,8 @@ interface RawConversationDetail {
  * and state errors keep their original types.
  * */
 export class BackendUnreachableError extends Error {
-	constructor() {
-		super("The backend could not be reached.");
+	constructor(cause?: unknown) {
+		super("The backend could not be reached.", { cause });
 		this.name = "BackendUnreachableError";
 	}
 }
@@ -131,7 +131,7 @@ export default class ChatClient {
 			});
 		} catch (error) {
 			console.error(error);
-			throw new BackendUnreachableError();
+			throw new BackendUnreachableError(error);
 		}
 		return response;
 	}

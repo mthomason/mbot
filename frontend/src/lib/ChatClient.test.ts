@@ -15,14 +15,18 @@ describe('ChatClient', () => {
 		return fetchMock;
 	}
 
-	it('wraps a rejected fetch in BackendUnreachableError', async () => {
+	it('wraps a rejected fetch in BackendUnreachableError with the cause', async () => {
 		const fetch = useFetchMock();
-		fetch.mockRejectedValue(new TypeError('Failed to fetch'));
+		const original = new TypeError('Failed to fetch');
+		fetch.mockRejectedValue(original);
 		const client = new ChatClient();
 
-		await expect(client.postChatMessage('Hi')).rejects.toBeInstanceOf(
-			BackendUnreachableError
-		);
+		const error = await client
+			.postChatMessage('Hi')
+			.catch((caught: unknown) => caught);
+
+		expect(error).toBeInstanceOf(BackendUnreachableError);
+		expect((error as BackendUnreachableError).cause).toBe(original);
 	});
 
 	it('rejects an empty prompt without calling fetch', async () => {
@@ -232,16 +236,4 @@ describe('ChatClient', () => {
 		);
 	});
 
-	it('wraps network errors in BackendUnreachableError', async () => {
-		const fetch = useFetchMock();
-		const error = new Error('network down');
-		fetch.mockRejectedValue(error);
-
-		const client = new ChatClient();
-		client.userChatPrompt = 'Hello';
-
-		await expect(client.postChatMessage()).rejects.toBeInstanceOf(
-			BackendUnreachableError
-		);
-	});
 });

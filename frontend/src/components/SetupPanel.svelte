@@ -50,6 +50,14 @@
 		VITE_E2E_AUTH_BYPASS: import.meta.env.VITE_E2E_AUTH_BYPASS
 	});
 
+	// One source of truth for the root template, shared with the download form.
+	const rootEnvTemplate: string = buildRootEnv({
+		openaiApiKey: "",
+		googleProjectId: "",
+		model: "",
+		baseUrl: ""
+	});
+
 	const inputClass: string =
 		"w-full rounded-lg border border-gray-300 bg-white p-2 text-sm " +
 		"dark:border-gray-600 dark:bg-gray-800";
@@ -118,7 +126,9 @@
 		const anchor: HTMLAnchorElement = document.createElement("a");
 		anchor.href = url;
 		anchor.download = filename;
+		document.body.appendChild(anchor);
 		anchor.click();
+		anchor.remove();
 		setTimeout(() => URL.revokeObjectURL(url), 0);
 	}
 
@@ -130,14 +140,26 @@
 			backendStatus.firebaseProjectId
 		);
 	$: {
-		const required = [
-			...publicConfigChecks.filter((check) => check.required),
-			...(backendStatus?.checks ?? []).filter((check) => check.required)
-		];
-		const ready = required.filter(
+		const frontendRequired = publicConfigChecks.filter((check) => check.required);
+		const frontendReady = frontendRequired.filter(
 			(check) => check.state === "set" || check.state === "ok"
 		).length;
-		progressText = `${ready} of ${required.length} required checks ready`;
+
+		if (!backendChecked) {
+			progressText = `${frontendReady} of ${frontendRequired.length} frontend checks ready; checking backend…`;
+		} else if (backendStatus === null) {
+			progressText = `${frontendReady} of ${frontendRequired.length} frontend checks ready; backend not reachable`;
+		} else {
+			const backendRequired = backendStatus.checks.filter(
+				(check) => check.required
+			);
+			const backendReady = backendRequired.filter(
+				(check) => check.state === "set" || check.state === "ok"
+			).length;
+			progressText = `${frontendReady + backendReady} of ${
+				frontendRequired.length + backendRequired.length
+			} required checks ready`;
+		}
 	}
 </script>
 
@@ -287,9 +309,7 @@
 				<li>Put it in the repository-root <code class="font-bold">.env</code>.</li>
 				<li>Usage may incur costs.</li>
 			</ol>
-			<pre class="overflow-x-auto rounded-lg bg-surface-200 p-4 text-sm dark:bg-surface-800"><code>OPENAI_API_KEY_MBOT=sk-xxxxxxxxxxxxxxxxxxxxxxxx
-GOOGLE_PROJECT_ID_MBOT=my-firebase-project-id
-AI_MODEL_CHAT_FAST=gpt-4o-mini</code></pre>
+			<pre class="overflow-x-auto rounded-lg bg-surface-200 p-4 text-sm dark:bg-surface-800"><code>{rootEnvTemplate}</code></pre>
 		</section>
 
 		{#if envFormsVisible}

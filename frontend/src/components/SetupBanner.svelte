@@ -11,7 +11,7 @@
 	onMount(() => {
 		// The setup page already owns the full checklist; do not duplicate the
 		// request or the message there.
-		if (typeof window === "undefined" || window.location.pathname === "/setup") {
+		if (typeof window === "undefined" || window.location.pathname === resolve("/setup")) {
 			checked = true;
 			return;
 		}
