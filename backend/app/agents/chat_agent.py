@@ -27,6 +27,7 @@ from agents.items import ToolCallItem, ToolCallOutputItem
 from openai import AsyncOpenAI
 from openai.types.responses import ResponseRefusalDeltaEvent, ResponseTextDeltaEvent
 
+from app.agents.tools.random_tools import random_number
 from app.agents.tools.time_tools import get_local_time
 
 INSTRUCTIONS: str = """\
@@ -35,6 +36,10 @@ You are mbot, a helpful assistant.
 Use the tools available to you whenever they can answer the user's question
 more accurately. When the user asks for the time, call get_local_time with their
 IANA time zone when they mention one; otherwise use UTC.
+
+When the user asks for a random number or rolls dice, call random_number with
+inclusive bounds. Use 1 to 6 for a d6, 1 to 20 for a d20, and call it once per
+die for rolls such as 2d6. Use 1 and 2 for a coin flip.
 
 Answer in concise Markdown. Do not mention tool names or internal details
 unless the user asks about them.
@@ -45,6 +50,7 @@ unless the user asks about them.
 # events. The UI also reads this list through GET /chat/agent/tools.
 CHAT_AGENT_TOOLS: list[FunctionTool] = [
 	get_local_time,
+	random_number,
 ]
 
 

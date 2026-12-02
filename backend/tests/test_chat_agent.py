@@ -2,12 +2,13 @@ import asyncio
 import json
 from datetime import UTC, datetime
 
+import pytest
 from agents import RunConfig
 from agents.testing import ScriptedModel, assistant_message, function_call
 from agents.tool_context import ToolContext
 
 from app.agents import chat_agent
-from app.agents.tools import time_tools
+from app.agents.tools import random_tools, time_tools
 from app.agents.chat_agent import (
 	AgentTextDelta,
 	AgentToolFinished,
@@ -72,10 +73,75 @@ def test_get_local_time_rejects_non_iana_time_zone_keys():
 	assert "Unknown time zone '/etc/passwd'" in result
 
 
+def test_pick_random_integer_stays_inside_the_inclusive_range(monkeypatch):
+	monkeypatch.setattr(random_tools.secrets, "randbelow", lambda upper: 0)
+
+	assert random_tools.pick_random_integer(3, 7) == 3
+
+	monkeypatch.setattr(random_tools.secrets, "randbelow", lambda upper: upper - 1)
+
+	assert random_tools.pick_random_integer(3, 7) == 7
+
+
+def test_pick_random_integer_asks_for_every_value_in_the_range(monkeypatch):
+	upper_bounds: list[int] = []
+
+	def fake_randbelow(upper: int) -> int:
+		upper_bounds.append(upper)
+		return 0
+
+	monkeypatch.setattr(random_tools.secrets, "randbelow", fake_randbelow)
+
+	random_tools.pick_random_integer(3, 7)
+
+	assert upper_bounds == [5]
+
+
+def test_pick_random_integer_rejects_an_inverted_range():
+	with pytest.raises(ValueError, match="must not exceed"):
+		random_tools.pick_random_integer(6, 1)
+
+
+def _random_number_context(arguments: str) -> ToolContext:
+	return ToolContext(
+		None,
+		tool_name="random_number",
+		tool_call_id="call-1",
+		tool_arguments=arguments,
+		run_config=RunConfig(tracing_disabled=True),
+	)
+
+
+def test_random_number_rolls_a_die(monkeypatch):
+	monkeypatch.setattr(random_tools.secrets, "randbelow", lambda upper: 2)
+	arguments = json.dumps({"minimum": 1, "maximum": 6})
+
+	result = asyncio.run(
+		random_tools.random_number.on_invoke_tool(
+			_random_number_context(arguments), arguments
+		)
+	)
+
+	assert result == "3"
+
+
+def test_random_number_returns_a_readable_error_for_an_inverted_range():
+	arguments = json.dumps({"minimum": 6, "maximum": 1})
+
+	result = asyncio.run(
+		random_tools.random_number.on_invoke_tool(
+			_random_number_context(arguments), arguments
+		)
+	)
+
+	assert "Invalid range" in result
+	assert "minimum (6) must not exceed maximum (1)" in result
+
+
 def test_build_chat_agent_registers_the_available_tools():
 	agent = build_chat_agent(model=ScriptedModel([]))
 
-	assert agent.tools == [time_tools.get_local_time]
+	assert agent.tools == [time_tools.get_local_time, random_tools.random_number]
 	assert agent.instructions == chat_agent.INSTRUCTIONS
 
 
@@ -87,7 +153,11 @@ def test_agent_tools_endpoint_lists_registered_tools(client):
 		{
 			"name": "get_local_time",
 			"description": time_tools.get_local_time.description,
-		}
+		},
+		{
+			"name": "random_number",
+			"description": random_tools.random_number.description,
+		},
 	]
 
 
@@ -128,6 +198,41 @@ def test_stream_agent_events_runs_a_tool_and_reports_its_result(monkeypatch):
 	tool_output = model.last_call.input[-1]
 	assert tool_output["type"] == "function_call_output"
 	assert tool_output["output"] == "2026-01-15 12:30:00 EST (-0500)"
+	model.assert_complete()
+
+
+def test_stream_agent_events_rolls_a_die(monkeypatch):
+	monkeypatch.setattr(random_tools.secrets, "randbelow", lambda upper: 2)
+
+	model = ScriptedModel(
+		[
+			[
+				function_call(
+					"random_number",
+					{"minimum": 1, "maximum": 6},
+					call_id="call-1",
+				)
+			],
+			[assistant_message("You rolled a 3.")],
+		]
+	)
+	agent = build_chat_agent(model=model)
+
+	events = asyncio.run(
+		_collect_events(
+			stream_agent_events(agent=agent, message="Roll a d6.")
+		)
+	)
+
+	assert events == [
+		AgentToolStarted(tool_name="random_number", call_id="call-1"),
+		AgentToolFinished(tool_name="random_number", call_id="call-1"),
+		AgentTextDelta(text="You rolled a 3."),
+	]
+
+	tool_output = model.last_call.input[-1]
+	assert tool_output["type"] == "function_call_output"
+	assert tool_output["output"] == "3"
 	model.assert_complete()
 
 

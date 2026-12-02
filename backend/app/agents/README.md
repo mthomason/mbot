@@ -33,7 +33,14 @@ The checkbox is all-or-nothing: enabling it lets the agent use every registered
 tool. The UI fetches `GET /chat/agent/tools` (public capability metadata) to
 show that list, so registering a tool also updates what the checkbox explains.
 
-## Adding a second tool
+## Registered tools
+
+| Tool | Purpose |
+| --- | --- |
+| `get_local_time` | Current local time for an IANA time zone. |
+| `random_number` | Random integer between two inclusive bounds. Used for dice rolls, coin flips, and "random number between x and y" requests. |
+
+## Adding another tool
 
 `get_local_time` is the reference implementation. Add another tool by
 implementing it, testing it, and registering it with the agent.
