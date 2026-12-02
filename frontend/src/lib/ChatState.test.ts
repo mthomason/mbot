@@ -4,7 +4,9 @@ import {
 	appendBotContent,
 	createChatState,
 	finishTool,
+	hydrateChatState,
 	reduceChatEvent,
+	setConversationId,
 	setStreaming,
 	startTool
 } from './ChatState';
@@ -89,17 +91,20 @@ describe('ChatState', () => {
 		state = reduceChatEvent(state, {
 			type: 'tool_start',
 			toolName: 'get_local_time',
-			toolCallId: 'call-1'
+			toolCallId: 'call-1',
+			conversationId: null
 		});
 		state = reduceChatEvent(state, {
 			type: 'tool_end',
 			toolName: 'get_local_time',
-			toolCallId: 'call-1'
+			toolCallId: 'call-1',
+			conversationId: null
 		});
 		state = reduceChatEvent(state, {
 			type: 'message',
 			content: 'It is noon.',
-			isEnd: true
+			isEnd: true,
+			conversationId: null
 		});
 
 		expect(state.entries.map((entry) => entry.kind)).toEqual(['tool', 'message']);
@@ -111,7 +116,8 @@ describe('ChatState', () => {
 		state = appendBotContent(state, 'Partial answer');
 		state = reduceChatEvent(state, {
 			type: 'error',
-			content: 'The agent request failed.'
+			content: 'The agent request failed.',
+			conversationId: null
 		});
 
 		expect(state.entries).toHaveLength(2);
@@ -126,5 +132,40 @@ describe('ChatState', () => {
 		const state = setStreaming(createChatState(), true);
 
 		expect(state.isStreaming).toBe(true);
+	});
+
+	it('hydrates a saved transcript including tool activity', () => {
+		const state = hydrateChatState('chat-1', [
+			{ role: 'user', content: 'What time is it?' },
+			{
+				role: 'tool',
+				content: '',
+				toolName: 'get_local_time',
+				toolCallId: 'call-1',
+				toolStatus: 'done'
+			},
+			{ role: 'assistant', content: 'It is noon.' }
+		]);
+
+		expect(state.conversationId).toBe('chat-1');
+		expect(state.isStreaming).toBe(false);
+		expect(state.nextEntryId).toBe(4);
+		expect(state.entries).toEqual([
+			{ id: 1, kind: 'message', role: 'user', content: 'What time is it?' },
+			{
+				id: 2,
+				kind: 'tool',
+				name: 'get_local_time',
+				status: 'done',
+				callId: 'call-1'
+			},
+			{ id: 3, kind: 'message', role: 'bot', content: 'It is noon.' }
+		]);
+	});
+
+	it('records the conversation id after the server creates one', () => {
+		const state = setConversationId(createChatState(), 'chat-1');
+
+		expect(state.conversationId).toBe('chat-1');
 	});
 });

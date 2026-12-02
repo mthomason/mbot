@@ -10,26 +10,44 @@
 	import { authentication } from "../stores/auth.store.ts";
 	import Login from "./Login.svelte";
 
+	export let conversationId: string | null = null;
+	export let resetToken: number = 0;
+	export let onConversationChange: (id: string | null) => void = () => {};
+	export let onTurnComplete: () => void = () => {};
+	export let onStreamingChange: (streaming: boolean) => void = () => {};
+	export let onLoadingChange: (loading: boolean) => void = () => {};
+
 	let chatClient: ChatClient = new ChatClient();
 	let chatWindowElement: HTMLDivElement;
 	let agentEnabled: boolean = false;
+	// Internal bookkeeping rather than UI state: mutating these properties must
+	// not re-trigger the reactive selection block.
+	const loadState: { loadedConversationId: string | null; requestId: number } = {
+		loadedConversationId: null,
+		requestId: 0
+	};
+	let lastPropConversationId: string | null = null;
+	let lastResetToken: number = resetToken;
+	let isLoadingConversation: boolean = false;
+	let lastUserId: string | null = null;
 	const markdownDecoder: InstanceType<typeof MarkdownIt> = new MarkdownIt();
 	const {
 		chat,
 		appendError,
 		applyChatEvent,
 		beginUserTurn,
-		endTurn
+		endTurn,
+		hydrate,
+		reset,
+		setConversationId
 	} = createChatStore();
 
-	// Read auth state through helpers so the gate stays in sync with the store.
-	function authResolved(): boolean {
-		return $authentication.firebase_controlled;
-	}
-
-	function isAuthenticated(): boolean {
-		return $authentication.user_active;
-	}
+	// Mirror the store into reactive values so the template tracks the
+	// dependencies directly (function calls inside the template do not).
+	let authResolved: boolean;
+	let isAuthenticated: boolean;
+	$: authResolved = $authentication.firebase_controlled;
+	$: isAuthenticated = $authentication.user_active;
 
 	function renderMarkdown(content: string): string {
 		return markdownDecoder.render(content);
@@ -46,6 +64,102 @@
 		return text || `Chat request failed (${response.status})`;
 	}
 
+	function setLoading(loading: boolean): void {
+		isLoadingConversation = loading;
+		onLoadingChange(loading);
+	}
+
+	// Reading the bookkeeping through helpers keeps it out of the reactive
+	// statement's dependency graph; it is only a re-entry guard.
+	function hasLoadedConversation(): boolean {
+		return loadState.loadedConversationId !== null;
+	}
+
+	function isConversationLoaded(id: string): boolean {
+		return loadState.loadedConversationId === id;
+	}
+
+	/**
+	 * @function resetChat
+	 * @description
+	 * Clear the live transcript and detach from the selected conversation.
+	 * @returns void
+	 */
+	function resetChat(): void {
+		// Invalidate any in-flight transcript fetch before clearing state.
+		loadState.requestId += 1;
+		setLoading(false);
+		chatClient.userChatPrompt = "";
+		chatClient.conversationId = null;
+		loadState.loadedConversationId = null;
+		reset();
+	}
+
+	/**
+	 * @function loadConversation
+	 * @description
+	 * Load a saved transcript, including tool activity, into the chat window.
+	 * @param {string} id
+	 * @returns {Promise<void>}
+	 */
+	async function loadConversation(id: string): Promise<void> {
+		const requestId: number = ++loadState.requestId;
+		chatClient.authIdToken = $authentication?.id_token ?? "";
+		setLoading(true);
+		try {
+			const detail = await chatClient.fetchConversation(id);
+
+			// A New chat click, a different selection, or a sign-out may have
+			// happened while this request was in flight.
+			if (requestId !== loadState.requestId || conversationId !== id) return;
+
+			chatClient.conversationId = detail.id;
+			loadState.loadedConversationId = detail.id;
+			hydrate(detail.id, detail.messages);
+		} catch (error: unknown) {
+			if (requestId !== loadState.requestId) return;
+
+			chatClient.conversationId = null;
+			loadState.loadedConversationId = null;
+			reset();
+			appendError(
+				error instanceof Error ? error.message : "Unable to load the conversation."
+			);
+			console.error(error);
+		} finally {
+			if (requestId === loadState.requestId) setLoading(false);
+		}
+	}
+
+	$: onStreamingChange($chat.isStreaming);
+
+	// A New chat click must also clear a draft while already on a new chat.
+	$: if (resetToken !== lastResetToken) {
+		// Read on the next reactive run, not later in this block.
+		// eslint-disable-next-line no-useless-assignment
+		lastResetToken = resetToken;
+		resetChat();
+	}
+
+	// Never carry one user's transcript or resume id into another session.
+	$: if ($authentication.unique_user_id !== lastUserId) {
+		// eslint-disable-next-line no-useless-assignment
+		lastUserId = $authentication.unique_user_id;
+		resetChat();
+	}
+
+	// React to the parent selecting a conversation, but not to the id this
+	// component adopted after creating one (that would reload mid-stream).
+	$: if ($authentication.user_active && conversationId !== lastPropConversationId) {
+		// eslint-disable-next-line no-useless-assignment
+		lastPropConversationId = conversationId;
+		if (conversationId === null) {
+			if (hasLoadedConversation()) resetChat();
+		} else if (!isConversationLoaded(conversationId)) {
+			void loadConversation(conversationId);
+		}
+	}
+
 	/**
 	 * @function sendChatMessageAsync
 	 * @description
@@ -54,7 +168,8 @@
 	 * @returns void
 	 */
 	async function sendChatMessageAsync(event: Event) {
-		if (!isAuthenticated() || $chat.isStreaming || !chatClient.userChatPrompt) return;
+		if (!isAuthenticated || $chat.isStreaming || !chatClient.userChatPrompt ||
+			isLoadingConversation) return;
 
 		event.preventDefault();
 
@@ -68,11 +183,33 @@
 		try {
 			const response: Response = await chatClient.postChatMessage(prompt);
 			if (!response.ok) {
-				throw new Error(await readErrorDetail(response));
+				const detail: string = await readErrorDetail(response);
+
+				if ((response.status === 404 || response.status === 410) &&
+					chatClient.conversationId !== null) {
+					// The saved chat was deleted elsewhere. Drop the dead resume
+					// target so the next send starts a new conversation.
+					chatClient.conversationId = null;
+					loadState.loadedConversationId = null;
+					setConversationId(null);
+					onConversationChange(null);
+				}
+
+				throw new Error(detail);
 			}
 
 			const parser = new ChatStreamParser();
 			for await (const streamEvent of parser.read(response)) {
+				if (chatClient.conversationId === null &&
+					streamEvent.conversationId !== null) {
+					// Adopt the server-assigned id once, then let the stream
+					// continue in the same component instance.
+					chatClient.conversationId = streamEvent.conversationId;
+					loadState.loadedConversationId = streamEvent.conversationId;
+					setConversationId(streamEvent.conversationId);
+					onConversationChange(streamEvent.conversationId);
+				}
+
 				applyChatEvent(streamEvent);
 				if (streamEvent.type === "message" && streamEvent.isEnd) break;
 			}
@@ -81,6 +218,7 @@
 			console.error(error);
 		} finally {
 			endTurn();
+			onTurnComplete();
 		}
 	}
 
@@ -150,14 +288,14 @@
 	});
 </script>
 
-{#if !authResolved()}
+{#if !authResolved}
 	<div id="login-required-note"
 		 class="mb-3 rounded-lg border border-gray-300 bg-gray-100 p-3 text-sm
 				text-gray-700 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
 		 role="status">
 		Checking sign-in status…
 	</div>
-{:else if !isAuthenticated()}
+{:else if !isAuthenticated}
 	<div id="login-required-note"
 		 class="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg
 				border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900
@@ -168,8 +306,16 @@
 	</div>
 {/if}
 
+{#if isLoadingConversation}
+	<div class="mb-3 rounded-lg border border-gray-300 bg-gray-100 p-3 text-sm
+				text-gray-700 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+		 role="status">
+		Loading saved chat…
+	</div>
+{/if}
+
 <div id="chat-window" bind:this={chatWindowElement}
-	 aria-busy={$chat.isStreaming}
+	 aria-busy={$chat.isStreaming || isLoadingConversation}
 	 class="w-full h-96 overflow-auto p-4 bg-surface-200 rounded-lg variant-filled-surface">
 	{#each $chat.entries as entry (entry.id)}
 		{#if entry.kind === "tool"}
@@ -200,10 +346,10 @@
 </div>
 
 <div class="mt-3">
-	<label class="flex items-center gap-2 text-sm {isAuthenticated() ? '' : 'opacity-60'}"
+	<label class="flex items-center gap-2 text-sm {isAuthenticated ? '' : 'opacity-60'}"
 		   for="agent-toggle">
 		<input id="agent-toggle" type="checkbox" bind:checked={agentEnabled}
-			   disabled={!isAuthenticated()} />
+			   disabled={!isAuthenticated} />
 		Use agent example (tool use)
 	</label>
 
@@ -222,13 +368,13 @@
 			  name="prompt"
 			  id="prompt"
 			  placeholder="Write a message..."
-			  disabled={!isAuthenticated()}
-			  aria-describedby={!isAuthenticated() ? "login-required-note" : undefined}
+			  disabled={!isAuthenticated || isLoadingConversation}
+			  aria-describedby={!isAuthenticated ? "login-required-note" : undefined}
 			  rows="1">
 	</textarea>
 	<button class="variant-filled-primary bg-blue-500 text-white p-2
 						rounded-lg disabled:cursor-not-allowed disabled:opacity-60"
-			disabled={!isAuthenticated() || $chat.isStreaming}
+			disabled={!isAuthenticated || $chat.isStreaming || isLoadingConversation}
 			on:click={handleClick}>Send</button>
 </div>
 

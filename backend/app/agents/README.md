@@ -20,7 +20,9 @@ Chat Completions path.
 | --- | --- |
 | `backend/app/agents/chat_agent.py` | Agent definition, instructions, explicit tool registration, SDK runner invocation, and normalization of SDK events into a small event vocabulary. |
 | `backend/app/agents/tools/` | Tool implementations grouped by purpose. Each tool is a typed function with a description the model can read. |
-| `backend/app/api/v1/endpoints/chat.py` | Firebase authentication, request validation, and translation of agent events into the NDJSON stream. |
+| `backend/app/storage/conversations.py` | SQLite conversation store. Agent text and tool activity are saved as transcript rows for replay. |
+| `backend/app/api/v1/endpoints/chat.py` | Firebase authentication, request validation, conversation history, and translation of agent events into the NDJSON stream. |
+| `backend/app/api/v1/endpoints/conversations.py` | Saved-conversation list, detail, and delete endpoints. |
 | `frontend/src/lib/ChatStreamParser.ts` | Parses NDJSON records, including records split across network chunks. |
 | `frontend/src/lib/ChatState.ts` | Pure chat-state transitions (messages and tool activity). |
 | `frontend/src/stores/chat.store.ts` | Svelte store wrapper around the state transitions. |
@@ -29,9 +31,35 @@ Chat Completions path.
 The endpoint and UI are generic: they display whatever tool name the SDK
 reports, so a new tool does not require HTTP or Svelte changes.
 
+Prior turns are loaded from the conversation store and passed to
+`stream_agent_events(agent, messages)`; the Agent's `instructions` supply the
+system prompt. Tool start/end events are saved as transcript rows, so reopening
+a saved chat replays the tool activity. Tool rows are replay-only and are not
+sent back to the model.
+
 The checkbox is all-or-nothing: enabling it lets the agent use every registered
 tool. The UI fetches `GET /chat/agent/tools` (public capability metadata) to
 show that list, so registering a tool also updates what the checkbox explains.
+
+## History and replay
+
+Conversation history is owned by the chat endpoint and the storage layer, not
+by this module. For a resumed chat, the endpoint loads the last user/assistant
+rows and passes them as `messages` to `stream_agent_events`. The Agent's
+`instructions` supply the system prompt, so callers do not add one.
+
+Tool activity is saved for replay:
+
+- The endpoint turns `tool_start` / `tool_end` events into one `role='tool'`
+  row, with `tool_status` moving from `running` to `done`.
+- Assistant text between tools is buffered and flushed, so the saved order
+  (`assistant`, `tool`, `assistant`) matches the live stream.
+- Tool rows are replay-only; they are not sent back to the model on later
+  turns.
+
+If the client disconnects mid-run, the endpoint still saves the accumulated
+transcript. The schema, ownership rules, and extension recipes are in the
+[storage guide](../storage/README.md).
 
 ## Registered tools
 
@@ -128,4 +156,5 @@ Each line is one JSON object. The fields used by the UI are:
 | `done` | The run is complete | `is_end` |
 | `error` | The run failed after streaming started | `content`, `is_end` |
 
-Every record also includes `user_id`.
+Every record also includes `user_id` and `conversation_id`. The client adopts
+the server-created id from the first record so a new chat can be resumed.

@@ -5,6 +5,7 @@
 from fastapi import FastAPI
 from contextlib import asynccontextmanager
 import threading
+from app.storage.conversations import ConversationStore
 from mserv.mbot_config import MBotConfig
 
 class MbotDelegate:
@@ -40,8 +41,12 @@ class MbotDelegate:
 
 	@asynccontextmanager
 	async def lifespan(self, app: FastAPI):
+		store = ConversationStore(self.mbotconfig.sqlite_path())
+		store.initialize()
+		app.state.conversation_store = store
 		print("App Startup Events")
 		yield
+		app.state.conversation_store = None
 		print("App Shutdown Events")
 
 	def is_initialized(self) -> bool:

@@ -184,7 +184,10 @@ def test_stream_agent_events_runs_a_tool_and_reports_its_result(monkeypatch):
 
 	events = asyncio.run(
 		_collect_events(
-			stream_agent_events(agent=agent, message="What time is it in New York?")
+			stream_agent_events(
+				agent=agent,
+				messages=[{"role": "user", "content": "What time is it in New York?"}],
+			)
 		)
 	)
 
@@ -220,7 +223,9 @@ def test_stream_agent_events_rolls_a_die(monkeypatch):
 
 	events = asyncio.run(
 		_collect_events(
-			stream_agent_events(agent=agent, message="Roll a d6.")
+			stream_agent_events(
+				agent=agent, messages=[{"role": "user", "content": "Roll a d6."}]
+			)
 		)
 	)
 
@@ -237,9 +242,9 @@ def test_stream_agent_events_rolls_a_die(monkeypatch):
 
 
 def test_agent_chat_streams_tool_progress_then_the_answer(authed_client, monkeypatch):
-	async def fake_stream_agent_events(*, agent, message):
+	async def fake_stream_agent_events(*, agent, messages):
 		assert agent is not None
-		assert message == "What time is it?"
+		assert messages == [{"role": "user", "content": "What time is it?"}]
 		yield AgentToolStarted(tool_name="get_local_time", call_id="call-1")
 		yield AgentToolFinished(tool_name="get_local_time", call_id="call-1")
 		yield AgentTextDelta(text="It is noon.")
@@ -272,6 +277,23 @@ def test_agent_chat_streams_tool_progress_then_the_answer(authed_client, monkeyp
 
 	assert events[-1]["event"] == "done"
 	assert events[-1]["is_end"] is True
+	conversation_id = events[0]["conversation_id"]
+	assert conversation_id
+
+	# Replaying the saved conversation shows the tool activity in order.
+	detail = authed_client.get(f"/chat/conversations/{conversation_id}")
+	assert detail.status_code == 200
+	messages = detail.json()["messages"]
+	assert [message["role"] for message in messages] == [
+		"user",
+		"tool",
+		"assistant",
+	]
+	assert messages[0]["content"] == "What time is it?"
+	assert messages[1]["tool_name"] == "get_local_time"
+	assert messages[1]["tool_call_id"] == "call-1"
+	assert messages[1]["tool_status"] == "done"
+	assert messages[2]["content"] == "It is noon. Enjoy your day."
 
 
 def test_agent_chat_endpoint_runs_the_tool_without_a_live_model(
@@ -323,8 +345,39 @@ def test_agent_chat_endpoint_runs_the_tool_without_a_live_model(
 	model.assert_complete()
 
 
+def test_agent_transcript_is_saved_when_the_stream_closes_early(store, monkeypatch):
+	conversation = store.create_conversation("user-a", "Interrupted")
+
+	async def fake_stream_agent_events(*, agent, messages):
+		yield AgentToolStarted(tool_name="get_local_time", call_id="call-1")
+		yield AgentToolFinished(tool_name="get_local_time", call_id="call-1")
+		yield AgentTextDelta(text="Never delivered")
+
+	monkeypatch.setattr(chat, "build_chat_agent", lambda **kwargs: object())
+	monkeypatch.setattr(chat, "stream_agent_events", fake_stream_agent_events)
+
+	async def consume_one_event_and_close():
+		stream = chat.stream_agent_ndjson(
+			messages=[{"role": "user", "content": "What time is it?"}],
+			user_id="user-a",
+			conversation_id=conversation.id,
+			store=store,
+		)
+		await stream.__anext__()  # tool_start
+		await stream.aclose()
+
+	asyncio.run(consume_one_event_and_close())
+
+	# The client walked away after tool_start, but the tool activity still made
+	# it into the saved transcript.
+	messages = store.list_messages("user-a", conversation.id)
+	assert [message.role for message in messages] == ["tool"]
+	assert messages[0].tool_name == "get_local_time"
+	assert messages[0].tool_status == "done"
+
+
 def test_agent_chat_reports_failures_in_band(authed_client, monkeypatch):
-	async def failing_stream_agent_events(*, agent, message):
+	async def failing_stream_agent_events(*, agent, messages):
 		raise RuntimeError("provider unavailable")
 		yield  # pragma: no cover - makes this function an async generator
 

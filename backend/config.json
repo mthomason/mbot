@@ -15,9 +15,8 @@
 			]
 		},
 		"database_settings": {
-			"dynamodb": {
-				"region_name": "local",
-				"endpoint_url": "http://localhost:8000"
+			"sqlite": {
+				"path": "data/mbot.sqlite3"
 			}
 		}
 	}
