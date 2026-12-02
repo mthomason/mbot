@@ -3,18 +3,56 @@
 	import { onDestroy, onMount } from "svelte";
 	import { resolve } from "$app/paths";
 	import {
+		buildFrontendEnv,
+		buildRootEnv,
 		fetchBackendStatus,
 		frontendEnvTemplate,
 		isPublicConfigReady,
+		projectIdMismatch,
 		publicConfigChecks,
+		readPublicEnv,
+		showEnvForms,
 		type BackendSetupStatus,
-		type CheckState
+		type CheckState,
+		type FrontendEnvValues,
+		type RootEnvValues
 	} from "../lib/setupStatus.ts";
+
+	const publicEnv: Record<string, string | undefined> = readPublicEnv();
 
 	let backendStatus: BackendSetupStatus | null = null;
 	let backendChecked: boolean = false;
 	let complete: boolean;
+	let progressText: string;
+	let mismatchWarning: boolean;
+	let copyMessage: string = "";
 	let pollTimer: ReturnType<typeof setInterval> | null = null;
+
+	let rootValues: RootEnvValues = {
+		openaiApiKey: "",
+		googleProjectId: publicEnv.VITE_FIREBASE_PROJECT_ID ?? "",
+		model: "",
+		baseUrl: ""
+	};
+
+	let frontendValues: FrontendEnvValues = {
+		apiKey: publicEnv.VITE_FIREBASE_API_KEY ?? "",
+		authDomain: publicEnv.VITE_FIREBASE_AUTH_DOMAIN ?? "",
+		projectId: publicEnv.VITE_FIREBASE_PROJECT_ID ?? "",
+		storageBucket: publicEnv.VITE_FIREBASE_STORAGE_BUCKET ?? "",
+		messagingSenderId: publicEnv.VITE_FIREBASE_MESSAGING_SENDER_ID ?? "",
+		appId: publicEnv.VITE_FIREBASE_APP_ID ?? "",
+		measurementId: publicEnv.VITE_FIREBASE_MEASUREMENT_ID ?? ""
+	};
+
+	const envFormsVisible: boolean = showEnvForms({
+		DEV: import.meta.env.DEV,
+		VITE_E2E_AUTH_BYPASS: import.meta.env.VITE_E2E_AUTH_BYPASS
+	});
+
+	const inputClass: string =
+		"w-full rounded-lg border border-gray-300 bg-white p-2 text-sm " +
+		"dark:border-gray-600 dark:bg-gray-800";
 
 	const STATE_LABELS: Record<CheckState, string> = {
 		missing: "Missing",
@@ -61,7 +99,46 @@
 		}
 	});
 
+	async function copyText(text: string, label: string): Promise<void> {
+		if (!navigator.clipboard) {
+			copyMessage = "Clipboard access is unavailable.";
+			return;
+		}
+		try {
+			await navigator.clipboard.writeText(text);
+			copyMessage = `${label} copied.`;
+		} catch {
+			copyMessage = `Could not copy ${label}.`;
+		}
+	}
+
+	function downloadEnv(filename: string, text: string): void {
+		const blob: Blob = new Blob([text], { type: "text/plain" });
+		const url: string = URL.createObjectURL(blob);
+		const anchor: HTMLAnchorElement = document.createElement("a");
+		anchor.href = url;
+		anchor.download = filename;
+		anchor.click();
+		setTimeout(() => URL.revokeObjectURL(url), 0);
+	}
+
 	$: complete = isPublicConfigReady && backendStatus?.complete === true;
+	$: mismatchWarning =
+		backendStatus !== null &&
+		projectIdMismatch(
+			publicEnv.VITE_FIREBASE_PROJECT_ID,
+			backendStatus.firebaseProjectId
+		);
+	$: {
+		const required = [
+			...publicConfigChecks.filter((check) => check.required),
+			...(backendStatus?.checks ?? []).filter((check) => check.required)
+		];
+		const ready = required.filter(
+			(check) => check.state === "set" || check.state === "ok"
+		).length;
+		progressText = `${ready} of ${required.length} required checks ready`;
+	}
 </script>
 
 <div class="min-h-screen bg-surface-50 p-6 dark:bg-surface-900">
@@ -69,6 +146,7 @@
 		<section class="card space-y-3 p-6">
 			<h1 class="h1">Complete setup</h1>
 			<div
+				data-testid="setup-summary"
 				role="status"
 				aria-live="polite"
 				class="rounded-lg border p-4
@@ -88,6 +166,9 @@
 						each change.
 					</p>
 				{/if}
+				<p data-testid="setup-progress" class="mt-2 text-sm font-bold">
+					{progressText}
+				</p>
 			</div>
 		</section>
 
@@ -151,6 +232,20 @@
 				<p class="text-xs opacity-70">
 					Firebase project: {backendStatus.firebaseProjectId || "not set"}
 				</p>
+				{#if mismatchWarning}
+					<div
+						data-testid="project-mismatch"
+						class="rounded-lg border border-red-300 bg-red-50 p-3 text-sm
+							text-red-900 dark:border-red-700 dark:bg-red-950
+							dark:text-red-100"
+						role="alert"
+					>
+						Frontend project ID
+						<code class="font-bold">{publicEnv.VITE_FIREBASE_PROJECT_ID}</code>
+						does not match the backend project ID
+						<code class="font-bold">{backendStatus.firebaseProjectId}</code>.
+					</div>
+				{/if}
 			{/if}
 		</section>
 
@@ -196,6 +291,139 @@
 GOOGLE_PROJECT_ID_MBOT=my-firebase-project-id
 AI_MODEL_CHAT_FAST=gpt-4o-mini</code></pre>
 		</section>
+
+		{#if envFormsVisible}
+			<section class="card space-y-4 p-6">
+				<h2 class="h2">Prepare environment files</h2>
+				<p class="text-sm">
+					These values stay in your browser. Never commit
+					<code class="font-bold">.env</code> files.
+				</p>
+
+				<div class="grid gap-6 md:grid-cols-2">
+					<div class="space-y-2">
+						<h3 class="h3">Root .env</h3>
+						<label class="block text-sm" for="root-openai-key">OpenAI API key</label>
+						<input
+							id="root-openai-key"
+							type="password"
+							class={inputClass}
+							bind:value={rootValues.openaiApiKey}
+						/>
+						<label class="block text-sm" for="root-google-project">Firebase project ID</label>
+						<input
+							id="root-google-project"
+							class={inputClass}
+							bind:value={rootValues.googleProjectId}
+						/>
+						<label class="block text-sm" for="root-model">Chat model</label>
+						<input
+							id="root-model"
+							class={inputClass}
+							placeholder="gpt-4o-mini"
+							bind:value={rootValues.model}
+						/>
+						<label class="block text-sm" for="root-base-url">OpenAI base URL</label>
+						<input
+							id="root-base-url"
+							class={inputClass}
+							placeholder="Optional"
+							bind:value={rootValues.baseUrl}
+						/>
+						<div class="flex gap-2">
+							<button
+								type="button"
+								class="btn btn-sm preset-tonal"
+								on:click={() => copyText(buildRootEnv(rootValues), "root .env")}
+							>
+								Copy
+							</button>
+							<button
+								type="button"
+								class="btn btn-sm preset-tonal"
+								data-testid="download-root-env"
+								on:click={() =>
+									downloadEnv("mbot-root.env", buildRootEnv(rootValues))}
+							>
+								Download
+							</button>
+						</div>
+					</div>
+
+					<div class="space-y-2">
+						<h3 class="h3">frontend/.env</h3>
+						<label class="block text-sm" for="frontend-api-key">Frontend API key</label>
+						<input
+							id="frontend-api-key"
+							class={inputClass}
+							bind:value={frontendValues.apiKey}
+						/>
+						<label class="block text-sm" for="frontend-auth-domain">Auth domain</label>
+						<input
+							id="frontend-auth-domain"
+							class={inputClass}
+							bind:value={frontendValues.authDomain}
+						/>
+						<label class="block text-sm" for="frontend-project-id">Project ID</label>
+						<input
+							id="frontend-project-id"
+							class={inputClass}
+							bind:value={frontendValues.projectId}
+						/>
+						<label class="block text-sm" for="frontend-storage-bucket">Storage bucket</label>
+						<input
+							id="frontend-storage-bucket"
+							class={inputClass}
+							bind:value={frontendValues.storageBucket}
+						/>
+						<label class="block text-sm" for="frontend-sender-id">Messaging sender ID</label>
+						<input
+							id="frontend-sender-id"
+							class={inputClass}
+							bind:value={frontendValues.messagingSenderId}
+						/>
+						<label class="block text-sm" for="frontend-app-id">App ID</label>
+						<input
+							id="frontend-app-id"
+							class={inputClass}
+							bind:value={frontendValues.appId}
+						/>
+						<label class="block text-sm" for="frontend-measurement-id">Measurement ID</label>
+						<input
+							id="frontend-measurement-id"
+							class={inputClass}
+							bind:value={frontendValues.measurementId}
+						/>
+						<div class="flex gap-2">
+							<button
+								type="button"
+								class="btn btn-sm preset-tonal"
+								on:click={() =>
+									copyText(buildFrontendEnv(frontendValues), "frontend/.env")}
+							>
+								Copy
+							</button>
+							<button
+								type="button"
+								class="btn btn-sm preset-tonal"
+								data-testid="download-frontend-env"
+								on:click={() =>
+									downloadEnv(
+										"mbot-frontend.env",
+										buildFrontendEnv(frontendValues)
+									)}
+							>
+								Download
+							</button>
+						</div>
+					</div>
+				</div>
+
+				{#if copyMessage}
+					<p role="status" class="text-sm">{copyMessage}</p>
+				{/if}
+			</section>
+		{/if}
 
 		<section class="card space-y-3 p-6">
 			<h2 class="h2">Run</h2>

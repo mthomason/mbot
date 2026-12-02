@@ -8,6 +8,7 @@ import {
 	isPublicConfigComplete,
 	mapBackendStatus,
 	parseBackendStatus,
+	projectIdMismatch,
 	showEnvForms
 } from './setupStatus';
 
@@ -96,6 +97,15 @@ describe('env builders', () => {
 		});
 		expect(text).toContain('VITE_FIREBASE_API_KEY=real-key');
 		expect(text).toContain('VITE_FIREBASE_PROJECT_ID=real-project');
+	});
+});
+
+describe('projectIdMismatch', () => {
+	it('detects only a real mismatch', () => {
+		expect(projectIdMismatch('frontend', 'backend')).toBe(true);
+		expect(projectIdMismatch('same', 'same')).toBe(false);
+		expect(projectIdMismatch('', 'backend')).toBe(false);
+		expect(projectIdMismatch(undefined, 'backend')).toBe(false);
 	});
 });
 

@@ -203,6 +203,22 @@ export function showEnvForms(env: {
 
 /**
  * @description
+ * True when both project IDs are present and disagree.
+ * @param {string | undefined} frontendProjectId
+ * @param {string} backendProjectId
+ * @returns {boolean}
+ */
+export function projectIdMismatch(
+	frontendProjectId: string | undefined,
+	backendProjectId: string
+): boolean {
+	const frontend: string = (frontendProjectId ?? "").trim();
+	const backend: string = backendProjectId.trim();
+	return frontend !== "" && backend !== "" && frontend !== backend;
+}
+
+/**
+ * @description
  * Classify the public Firebase config without exposing any values.
  * @param {Record<string, string | undefined>} env
  * @returns {SetupCheck[]}

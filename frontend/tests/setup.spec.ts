@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 const PREVIEW_ORIGIN = 'http://127.0.0.1:4173';
@@ -77,7 +78,9 @@ test('shows missing checks and restart guidance', async ({ page }) => {
 
 	await page.goto('/setup');
 
-	await expect(page.getByText('Setup incomplete')).toBeVisible();
+	await expect(page.getByTestId('setup-summary')).toContainText(
+		'Setup incomplete'
+	);
 	await expect(page.getByTestId('check-openai_api_key')).toContainText(
 		'Missing'
 	);
@@ -89,10 +92,38 @@ test('shows next steps when setup is complete', async ({ page }) => {
 
 	await page.goto('/setup');
 
-	await expect(page.getByText('Setup complete')).toBeVisible();
+	await expect(page.getByTestId('setup-summary')).toContainText(
+		'Setup complete'
+	);
 	await expect(page.getByRole('link', { name: 'Open chat' })).toHaveAttribute(
 		'href',
 		'/chat'
+	);
+});
+
+test('downloads a frontend env template in the dev test build', async ({ page }) => {
+	await mockStatus(page, incompleteStatus());
+	await page.goto('/setup');
+
+	await page.getByLabel('Frontend API key').fill('real-key');
+	const downloadPromise = page.waitForEvent('download');
+	await page.getByTestId('download-frontend-env').click();
+	const download = await downloadPromise;
+	const path = await download.path();
+	const content = fs.readFileSync(path!, 'utf8');
+
+	expect(content).toContain('VITE_FIREBASE_API_KEY=real-key');
+});
+
+test('warns when the frontend and backend project IDs differ', async ({ page }) => {
+	await mockStatus(page, {
+		...incompleteStatus(),
+		firebase_project_id: 'backend-project'
+	});
+	await page.goto('/setup');
+
+	await expect(page.getByTestId('project-mismatch')).toContainText(
+		'backend-project'
 	);
 });
 
