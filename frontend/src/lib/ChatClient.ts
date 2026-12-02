@@ -58,6 +58,19 @@ interface RawConversationDetail {
 }
 
 /**
+ * BackendUnreachableError
+ * @description
+ * Thrown only when the chat request cannot reach the backend. Stream parsing
+ * and state errors keep their original types.
+ * */
+export class BackendUnreachableError extends Error {
+	constructor(cause?: unknown) {
+		super("The backend could not be reached.", { cause });
+		this.name = "BackendUnreachableError";
+	}
+}
+
+/**
  * ChatClient
  * @description
  * Manages chat responses from the server.
@@ -101,13 +114,14 @@ export default class ChatClient {
 		if (!message) throw new Error("Message is empty");
 		if (message.length === 0) throw new Error("Message is empty");
 
-		try {
-			const payload: { message: string; agent?: boolean; conversation_id?: string } = { message };
-			if (this.useAgent) payload.agent = true;
-			if (this.conversationId !== null) payload.conversation_id = this.conversationId;
+		const payload: { message: string; agent?: boolean; conversation_id?: string } = { message };
+		if (this.useAgent) payload.agent = true;
+		if (this.conversationId !== null) payload.conversation_id = this.conversationId;
 
-			const body: string = JSON.stringify(payload);
-			const response = await fetch("http://localhost:8000/chat", {
+		const body: string = JSON.stringify(payload);
+		let response: Response;
+		try {
+			response = await fetch("http://localhost:8000/chat", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -115,11 +129,11 @@ export default class ChatClient {
 				},
 				body: body,
 			});
-			return response;
 		} catch (error) {
 			console.error(error);
-			throw error;
+			throw new BackendUnreachableError(error);
 		}
+		return response;
 	}
 
 	/**

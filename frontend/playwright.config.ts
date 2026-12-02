@@ -16,7 +16,18 @@ export default defineConfig({
 		command: 'npm run build && npm run preview -- --host 127.0.0.1 --port 4173 --strictPort',
 		url: 'http://127.0.0.1:4173',
 		// Expose the test-only auth stub so specs can reach the signed-in UI.
-		env: { VITE_E2E_AUTH_BYPASS: '1' },
+		// Complete, non-placeholder Firebase values keep the setup fallback out
+		// of the E2E build; specs mock the backend instead.
+		env: {
+			VITE_E2E_AUTH_BYPASS: '1',
+			VITE_FIREBASE_API_KEY: 'test-api-key',
+			VITE_FIREBASE_AUTH_DOMAIN: 'test-project.firebaseapp.com',
+			VITE_FIREBASE_PROJECT_ID: 'test-project',
+			VITE_FIREBASE_STORAGE_BUCKET: 'test-project.appspot.com',
+			VITE_FIREBASE_MESSAGING_SENDER_ID: '123456789012',
+			VITE_FIREBASE_APP_ID: '1:123456789012:web:abc123def456',
+			VITE_FIREBASE_MEASUREMENT_ID: 'G-TEST123'
+		},
 		reuseExistingServer: !process.env.CI,
 		timeout: 180_000
 	}

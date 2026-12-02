@@ -4,7 +4,7 @@
 	import { onMount, afterUpdate } from "svelte";
 	import { resolve } from "$app/paths";
 	import MarkdownIt from "markdown-it";
-	import ChatClient from "../lib/ChatClient.ts";
+	import ChatClient, { BackendUnreachableError } from "../lib/ChatClient.ts";
 	import ChatStreamParser from "../lib/ChatStreamParser.ts";
 	import { createChatStore } from "../stores/chat.store.ts";
 	import { authentication } from "../stores/auth.store.ts";
@@ -214,7 +214,10 @@
 				if (streamEvent.type === "message" && streamEvent.isEnd) break;
 			}
 		} catch (error: unknown) {
-			appendError(error instanceof Error ? error.message : "An error occurred.");
+			const message: string = error instanceof BackendUnreachableError
+				? "Cannot reach the backend at http://localhost:8000. Check that it is running, or open /setup."
+				: error instanceof Error ? error.message : "An error occurred.";
+			appendError(message);
 			console.error(error);
 		} finally {
 			endTurn();

@@ -21,7 +21,8 @@ example (`"agent": true`) uses the OpenAI Agents SDK with tool calling.
 
 ## Setup and environment
 
-The backend validates required variables **at import time**:
+The backend reads these variables at call time, so it starts without them and
+reports missing values through `GET /setup/status`:
 
 - Root `.env` (copy from `.env.example`): `OPENAI_API_KEY_MBOT`,
   `GOOGLE_PROJECT_ID_MBOT`, optional `OPENAI_BASE_URL_MBOT`, and
@@ -29,9 +30,10 @@ The backend validates required variables **at import time**:
 - `frontend/.env` (copy from `frontend/.env.example`): the `VITE_FIREBASE_*`
   values from the Firebase project.
 
-The root `.env` is loaded by the VS Code launch configuration. When starting
-the backend from a plain shell, export the variables (or load the file
-yourself); the app does not call `load_dotenv`.
+The root `.env` is loaded by the VS Code launch configuration, or by
+`uvicorn --env-file ../.env` from a shell. The app itself reads only process
+environment variables and does not call `load_dotenv`. Values copied straight
+from the examples are treated as placeholders.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
@@ -47,7 +49,7 @@ CI uses Node.js 26 and Python 3.13.
 Backend — run from `backend/` (the config path is relative):
 
 ```bash
-python -m uvicorn main:fastapi_app --reload   # http://localhost:8000
+python -m uvicorn main:fastapi_app --reload --env-file ../.env   # http://localhost:8000
 python -m pytest -q
 ```
 
@@ -91,6 +93,7 @@ a backend startup smoke test). Run the same commands before opening a PR.
 | Add or change an API endpoint | `backend/app/api/v1/endpoints/`; routers are included in `backend/main.py` |
 | Add an agent tool | `backend/app/agents/tools/`; register it in `CHAT_AGENT_TOOLS` in `backend/app/agents/chat_agent.py` |
 | Change auth behavior | `frontend/src/stores/auth.store.ts`, `frontend/src/components/Login.svelte`, `backend/mserv/utilities/firebase_token_verifier.py` |
+| Change setup detection or the setup page | `backend/app/api/v1/endpoints/setup.py`, `backend/mserv/settings.py`, `frontend/src/lib/setupStatus.ts`, `frontend/src/components/SetupPanel.svelte`, `frontend/src/components/SetupBanner.svelte` |
 | Change server config/CORS | `backend/config.json`, `backend/mserv/mbot_config.py` |
 
 ## Architecture notes
@@ -103,6 +106,27 @@ a backend startup smoke test). Run the same commands before opening a PR.
 - `POST /chat` requires `Authorization: Bearer <firebase-id-token>`. Missing or
   invalid tokens return **401**; never weaken this to make a frontend flow
   easier.
+- The backend starts without credentials. `GET /setup/status` is public and
+  reports each value as `missing`, `placeholder`, `set`, `default`, `invalid`,
+  `ok`, or `error`, plus the public Firebase project id. It must never return,
+  log, or mask a secret.
+- `POST /chat` returns **503** with "Backend setup is incomplete. Open /setup
+  for instructions." when the provider key or Firebase project id is missing.
+  Auth is checked first, so a request without a bearer token is still 401.
+- The frontend guards Firebase initialization behind the public config check:
+  when any required `VITE_FIREBASE_*` value is missing or a placeholder, the
+  layout renders `SetupPanel` instead of the app shell.
+- `SetupPanel` can prepare copy/downloadable `.env` files, but only when
+  `import.meta.env.DEV` or `VITE_E2E_AUTH_BYPASS=1`. The values never leave the
+  browser, and production builds render templates only.
+- `SetupBanner` checks the status once when the app shell mounts. It stays
+  hidden when the fetch fails or the backend is complete, and it skips
+  `/setup`.
+- `BackendUnreachableError` from `ChatClient` is the only error that maps to
+  the "Cannot reach the backend" chat message; parser and state errors keep
+  their own messages.
+- `parseBackendStatus` validates `/setup/status`; a malformed 200 is treated as
+  unreachable instead of crashing the panel.
 - The chat endpoint streams newline-delimited JSON (NDJSON) records. Agent
   events are translated into `tool_start` / `tool_end` records; see
   `backend/app/agents/README.md` for the full record table and the steps to add
@@ -191,7 +215,11 @@ a backend startup smoke test). Run the same commands before opening a PR.
 - Playwright has no live backend. Mock `http://localhost:8000` with
   `page.route` and add the CORS headers the browser expects. Specs that open
   `/chat` must also mock the conversation list, detail, and delete endpoints,
-  not just `POST /chat`.
+  not just `POST /chat`. Specs that open `/setup` must mock
+  `GET /setup/status`, which the page polls every five seconds.
+- Unit-test the pure public-config checks in
+  `frontend/src/lib/setupStatus.test.ts` and the Firebase guard in
+  `frontend/src/stores/auth.store.test.ts`.
 - Cover the history state machine in Playwright: Back/Forward, New chat
   discarding the resume id, sign-out clearing the transcript, and a failed
   resume starting a new chat.
@@ -202,6 +230,15 @@ a backend startup smoke test). Run the same commands before opening a PR.
   sets dummy environment variables before importing the app and provides
   `client` and `authed_client` fixtures; use `monkeypatch` and scripted/fake
   responses (see `test_api.py` and `test_chat_agent.py`).
+- Setup status is covered by `backend/tests/test_setup_api.py`; chat's 503 and
+  the 401-first ordering are covered in `backend/tests/test_api.py`. CI also
+  starts the backend with no credentials and asserts `/health` is 200, `/chat`
+  is 401 without a token, and `/chat` is 503 with a dummy bearer.
+- The setup forms, banner, and mismatch states are covered by
+  `frontend/tests/setup.spec.ts` and `frontend/tests/setup-banner.spec.ts`.
+  Unit tests cover the env builders, response parser, mismatch helper, and
+  transport error in `frontend/src/lib/setupStatus.test.ts` and
+  `frontend/src/lib/ChatClient.test.ts`.
 - History tests get a fresh SQLite file per test: the client fixtures set
   `MBOT_SQLITE_PATH` before `TestClient` enters the lifespan, and the `store`
   fixture builds a `ConversationStore` on `tmp_path` for direct store tests.
@@ -229,5 +266,6 @@ a backend startup smoke test). Run the same commands before opening a PR.
 - Commit the local SQLite database (`backend/data/`) or its WAL/SHM files.
 - Add real network calls or credentials to tests.
 - Bypass backend authentication or validation in an endpoint or test.
+- Return secret values, lengths, or prefixes from `/setup/status`.
 - Read or delete conversations without the `user_id` scope in SQL.
 - Edit generated files (`docs/index.md`, `.svelte-kit/`, build output) by hand.

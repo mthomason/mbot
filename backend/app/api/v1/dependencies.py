@@ -3,17 +3,13 @@
 
 """Shared FastAPI dependencies for authenticated chat endpoints."""
 
-import os
 from typing import Optional
 
 from fastapi import HTTPException, Request
 
 from app.storage.conversations import ConversationStore
+from mserv.settings import SETUP_INCOMPLETE_DETAIL, google_project_id
 from mserv.utilities.firebase_token_verifier import FirebaseTokenVerifier
-
-GOOGLE_PROJECT_ID: str = os.getenv("GOOGLE_PROJECT_ID_MBOT", default="")
-if GOOGLE_PROJECT_ID == "":
-	raise Exception("Google Project ID not found in environment variables")
 
 
 def get_current_user_id(request: Request) -> str:
@@ -31,7 +27,11 @@ def get_current_user_id(request: Request) -> str:
 
 	auth_token = auth_token.replace("Bearer ", "")
 
-	verifier: FirebaseTokenVerifier = FirebaseTokenVerifier(GOOGLE_PROJECT_ID)
+	project_id: str = google_project_id()
+	if not project_id:
+		raise HTTPException(status_code=503, detail=SETUP_INCOMPLETE_DETAIL)
+
+	verifier: FirebaseTokenVerifier = FirebaseTokenVerifier(project_id)
 	user_id: Optional[str] = None
 	try:
 		user_id = verifier.get_user_id(auth_token)

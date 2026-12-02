@@ -5,6 +5,7 @@ import { initializeApp, getApp, getApps,
 	type FirebaseOptions, type FirebaseApp
 } from "firebase/app";
 import "@sveltejs/kit";
+import { isPublicConfigReady } from "../lib/setupStatus.ts";
 
 const firebaseConfig: FirebaseOptions = {
 	apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -16,10 +17,7 @@ const firebaseConfig: FirebaseOptions = {
 	measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID
 };
 
-const firebaseApp: FirebaseApp = (getApps().length === 0) ?
-	initializeApp(firebaseConfig) : getApp();
-
-const auth: Auth = getAuth(firebaseApp);
+let auth: Auth | null = null;
 
 export const authentication: Writable<{
 	user_active: boolean,
@@ -41,6 +39,15 @@ export const authentication: Writable<{
 // UI can be exercised. Production builds never define the flag, so this branch
 // is compiled out and Firebase still controls authentication.
 const e2eAuthBypass: boolean = import.meta.env.VITE_E2E_AUTH_BYPASS === "1";
+
+// getAuth throws when the API key is missing or still the example placeholder.
+// Skip Firebase entirely in that state so the layout can render the setup page
+// instead of failing before routing.
+if (!e2eAuthBypass && isPublicConfigReady) {
+	const firebaseApp: FirebaseApp = (getApps().length === 0) ?
+		initializeApp(firebaseConfig) : getApp();
+	auth = getAuth(firebaseApp);
+}
 
 if (e2eAuthBypass) {
 	authentication.set({
@@ -73,9 +80,19 @@ if (e2eAuthBypass) {
 			}
 		};
 	}
+} else if (!isPublicConfigReady) {
+	// Resolved but signed out: downstream components can render without
+	// waiting for an auth callback that will never arrive.
+	authentication.set({
+		user_active: false,
+		firebase_controlled: true,
+		id_token: null,
+		unique_user_id: null,
+		user: null
+	});
 }
 
-auth.onAuthStateChanged(async (user: User | null) => {
+async function applyAuthState(user: User | null): Promise<void> {
 	// The test stub owns the store while the bypass is active.
 	if (e2eAuthBypass) return;
 
@@ -117,13 +134,19 @@ auth.onAuthStateChanged(async (user: User | null) => {
 		});
 		console.log("User is not logged in.");
 	}
+}
 
-});
+if (auth !== null) {
+	void auth.onAuthStateChanged(applyAuthState);
+}
 
 export async function login() {
+	const currentAuth: Auth | null = auth;
+	if (currentAuth === null) return;
+
 	try {
 		const provider: GoogleAuthProvider = new GoogleAuthProvider();
-		const result: UserCredential = await signInWithPopup(auth, provider);
+		const result: UserCredential = await signInWithPopup(currentAuth, provider);
 		const webAuthToken: string = await result.user.getIdToken();
 		authentication.set({
 			user_active: true,
@@ -138,8 +161,11 @@ export async function login() {
 }
 
 export async function logout() {
+	const currentAuth: Auth | null = auth;
+	if (currentAuth === null) return;
+
 	try {
-		await signOut(auth);
+		await signOut(currentAuth);
 		authentication.set({
 			user_active: false,
 			firebase_controlled: true,

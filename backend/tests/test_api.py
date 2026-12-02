@@ -270,7 +270,7 @@ def test_openai_request_uses_configured_model(monkeypatch):
 	fake_client = SimpleNamespace(
 		chat=SimpleNamespace(completions=FakeCompletions())
 	)
-	monkeypatch.setattr(chat, "async_openai_client", fake_client)
+	monkeypatch.setattr(chat, "get_openai_client", lambda: fake_client)
 
 	result = asyncio.run(chat.get_chat_response_async(messages))
 
@@ -278,3 +278,44 @@ def test_openai_request_uses_configured_model(monkeypatch):
 	assert captured["model"] == "test-model"
 	assert captured["stream"] is True
 	assert captured["messages"] == messages
+
+
+def test_chat_reports_setup_incomplete_when_key_is_missing(authed_client, monkeypatch):
+	monkeypatch.delenv("OPENAI_API_KEY_MBOT", raising=False)
+
+	response = authed_client.post("/chat", json={"message": "hello"})
+
+	assert response.status_code == 503
+	assert response.json()["detail"] == (
+		"Backend setup is incomplete. Open /setup for instructions."
+	)
+
+
+def test_missing_token_is_still_401_when_project_id_is_missing(client, monkeypatch):
+	monkeypatch.delenv("GOOGLE_PROJECT_ID_MBOT", raising=False)
+
+	response = client.post("/chat", json={"message": "hello"})
+
+	assert response.status_code == 401
+
+
+def test_dummy_token_reports_setup_incomplete_when_project_id_is_missing(
+	client, monkeypatch
+):
+	monkeypatch.delenv("GOOGLE_PROJECT_ID_MBOT", raising=False)
+
+	def fail_verifier(project_id):
+		raise AssertionError("token verification must not run")
+
+	monkeypatch.setattr(dependencies, "FirebaseTokenVerifier", fail_verifier)
+
+	response = client.post(
+		"/chat",
+		json={"message": "hello"},
+		headers={"Authorization": "Bearer dummy"},
+	)
+
+	assert response.status_code == 503
+	assert response.json()["detail"] == (
+		"Backend setup is incomplete. Open /setup for instructions."
+	)

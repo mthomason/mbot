@@ -27,25 +27,16 @@ from app.storage.conversations import (
 	make_title,
 	mark_open_tools_done,
 )
-import os
 import openai
+from mserv.settings import (
+	SETUP_INCOMPLETE_DETAIL,
+	is_chat_configured,
+	provider_settings,
+)
 
 logger = logging.getLogger(__name__)
 
 OPENAI_PREVIEW: bool = True
-
-# Load the AI_MODEL_CHAT_FAST key
-AI_MODEL_CHAT_FAST: str = os.getenv("AI_MODEL_CHAT_FAST", default="")
-if not AI_MODEL_CHAT_FAST:
-	AI_MODEL_CHAT_FAST = "gpt-4o-mini"
-
-# Load the OpenAI API base URL from the environment variables
-OPENAI_BASE_URL: str = os.getenv("OPENAI_BASE_URL_MBOT", default="")
-
-# Load the OpenAI API key from the environment variables
-OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY_MBOT", default="")
-if OPENAI_API_KEY == "":
-	raise Exception("OpenAI API key not found in environment variables")
 
 SYSTEM_MESSAGE: dict[str, str] = {
 	"role": "system",
@@ -59,20 +50,22 @@ router: APIRouter = APIRouter()
 if router is None:
 	raise Exception("Failed to initialize API router")
 
-async_openai_client: openai.AsyncOpenAI
+_openai_client: openai.AsyncOpenAI | None = None
 
-if not OPENAI_BASE_URL:
-	async_openai_client = openai.AsyncClient(
-		api_key=OPENAI_API_KEY
-	)
-else:
-	async_openai_client = openai.AsyncClient(
-		base_url=OPENAI_BASE_URL,
-		api_key=OPENAI_API_KEY
-	)
 
-if async_openai_client is None:
-	raise Exception("Failed to initialize OpenAI client")
+def get_openai_client() -> openai.AsyncOpenAI:
+	"""Build the provider client on first use so startup needs no credentials."""
+	global _openai_client
+	if _openai_client is None:
+		settings = provider_settings()
+		if settings.base_url:
+			_openai_client = openai.AsyncOpenAI(
+				base_url=settings.base_url,
+				api_key=settings.api_key,
+			)
+		else:
+			_openai_client = openai.AsyncOpenAI(api_key=settings.api_key)
+	return _openai_client
 
 
 class ChatMessage(BaseModel):
@@ -99,8 +92,8 @@ class AgentToolInfoResponse(BaseModel):
 async def get_chat_response_async(
 	messages: list[dict[str, str]]
 ) -> openai.AsyncStream[ChatCompletionChunk] | None:
-	return await async_openai_client.chat.completions.create(
-		model=AI_MODEL_CHAT_FAST,
+	return await get_openai_client().chat.completions.create(
+		model=provider_settings().model,
 		messages=messages,
 		stream=True,
 	)
@@ -234,8 +227,8 @@ async def stream_agent_ndjson(
 
 	try:
 		agent = build_chat_agent(
-			model=AI_MODEL_CHAT_FAST,
-			openai_client=async_openai_client,
+			model=provider_settings().model,
+			openai_client=get_openai_client(),
 		)
 		async for agent_event in stream_agent_events(agent=agent, messages=messages):
 			if isinstance(agent_event, AgentTextDelta):
@@ -336,6 +329,11 @@ async def chat_endpoint_async(
 		raise HTTPException(status_code=400, detail="Empty message provided")
 	if len(chat_message.message) > 1024:
 		raise HTTPException(status_code=400, detail="Message too long")
+
+	# Fail before creating a conversation or starting a stream so a missing
+	# provider key is reported as an actionable 503, not an in-band error.
+	if not is_chat_configured():
+		raise HTTPException(status_code=503, detail=SETUP_INCOMPLETE_DETAIL)
 
 	# Resolve ownership before the response starts streaming: once the body is
 	# in flight, FastAPI can no longer return a proper 404. Hold a per-

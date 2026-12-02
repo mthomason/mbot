@@ -29,6 +29,64 @@ This project is designed for:
 - **Developers** exploring Svelte and FastAPI.
 - **Hobbyists** experimenting with OpenAI's GPT models.
 
+## Quick Start
+
+The fastest path is to paste the prompt below into an AI coding agent that can
+run commands in your terminal. It performs the mechanical setup, stops for the
+credentials only you can provide, and finishes on the app's setup page.
+
+```text
+Set up the mbot starter project and get it running locally.
+
+Goal: a fresh clone with the backend on http://localhost:8000, the frontend on
+http://localhost:5173, the backend tests and frontend unit checks green, and
+http://localhost:5173/setup open so I can finish the credential steps.
+
+Rules:
+- Never use sudo, install system packages, or run curl | bash.
+- Never delete or overwrite a non-empty directory.
+- Never print, log, or commit API keys. Do not weaken authentication or CORS.
+- If a prerequisite is missing or the wrong version, stop and tell me.
+
+Steps:
+1. Check `node --version` and `python3 --version`. This project targets Node 22+
+   and Python 3.13. Report mismatches; do not install them yourself.
+2. Ask me where to clone if it is not obvious, then clone
+   https://github.com/mthomason/mbot.git into a new directory and cd into it.
+3. From the repository root:
+   python3 -m venv .venv
+   source .venv/bin/activate
+   pip install -r requirements-dev.txt
+4. Install the frontend:
+   cd frontend && npm install && cd ..
+5. Copy the environment templates and leave the placeholders in place:
+   cp .env.example .env
+   cp frontend/.env.example frontend/.env
+6. Run the checks and fix only setup problems:
+   cd backend && python -m pytest -q && cd ..
+   cd frontend && npm run check && npm run test:unit && cd ..
+7. Start both servers in the background:
+   cd backend && python -m uvicorn main:fastapi_app --reload --env-file ../.env
+   cd frontend && npm run dev
+   Wait for http://127.0.0.1:8000/health to report {"status":"ok"} and for
+   http://localhost:5173 to respond.
+8. Open http://localhost:5173/setup. It lists every missing value and the
+   console steps.
+
+Credentials (ask me; never invent them):
+- OPENAI_API_KEY_MBOT: an OpenAI API key. Usage may incur costs.
+- Firebase: create a project at https://console.firebase.google.com, enable
+  Google sign-in, add a Web app, and copy its config. VITE_FIREBASE_PROJECT_ID
+  must equal GOOGLE_PROJECT_ID_MBOT.
+If I provide values, write them into .env and frontend/.env. Never echo the
+OpenAI key. If I do not have them, stop and tell me which steps remain.
+
+After editing an .env file, restart the affected server and recheck /setup.
+
+Report back with both URLs, which checks are complete, and exactly what I still
+need to do.
+```
+
 ## Features
 
 - Modern Frontend: Built with SvelteKit for reactive UI.
@@ -45,17 +103,18 @@ This project is designed for:
 
 ## Table of Contents
 
-1. [Features](#features)
-2. [Getting Started](#getting-started)
-3. [Project Structure](#project-structure)
-4. [Environment Variables](#environment-variables)
-5. [Running the Project](#running-the-project)
-6. [Testing](#testing)
-7. [Authentication](#authentication)
-8. [Chat History](#chat-history)
-9. [Agent Example](#agent-example)
-10. [Contributing](#contributing)
-11. [License](#license)
+1. [Quick Start](#quick-start)
+2. [Features](#features)
+3. [Getting Started](#getting-started)
+4. [Project Structure](#project-structure)
+5. [Environment Variables](#environment-variables)
+6. [Running the Project](#running-the-project)
+7. [Testing](#testing)
+8. [Authentication](#authentication)
+9. [Chat History](#chat-history)
+10. [Agent Example](#agent-example)
+11. [Contributing](#contributing)
+12. [License](#license)
 
 ## Getting Started
 
@@ -124,6 +183,16 @@ docs/                  # Documentation files
 Copy `.env.example` to `.env` in the repo root and `frontend/.env.example` to
 `frontend/.env`, then fill in the values below.
 
+The backend reads only process environment variables. The VS Code launch
+configuration loads the root `.env`; when starting uvicorn from a shell, pass
+`--env-file ../.env` from the `backend/` directory. Values copied straight from
+the examples are treated as placeholders, and the running app's `/setup` page
+lists exactly what is still missing.
+
+In development, `/setup` can also prepare copy/downloadable `.env` files; those
+values stay in your browser and are never sent to a server. A dismissible banner
+appears in the app when only the backend configuration is incomplete.
+
 ### Step 1: Backend Environment Variables
 
 To configure your *backend* environment variables, create a `.env` file in the *__root__ directory* of the project with the following structure:
@@ -187,7 +256,7 @@ Alternatively, you can run the components manually:
 ```bash
 source .venv/bin/activate
 cd backend
-python -m uvicorn main:fastapi_app --reload
+python -m uvicorn main:fastapi_app --reload --env-file ../.env
 ```
 
 ### Frontend

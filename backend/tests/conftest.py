@@ -37,6 +37,11 @@ def _client(tmp_path: Path, monkeypatch, user_id: str | None):
 		main.fastapi_app.dependency_overrides.clear()
 
 
+@pytest.fixture(autouse=True)
+def reset_openai_client(monkeypatch):
+	monkeypatch.setattr(chat, "_openai_client", None, raising=False)
+
+
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
 	"""Unauthenticated client with an isolated database."""
