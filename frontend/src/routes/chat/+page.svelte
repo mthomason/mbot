@@ -1,7 +1,7 @@
 <!-- /frontend/src/routes/chat/+page.svelte -->
 <script lang="ts">
 	import { page } from "$app/state";
-	import { goto } from "$app/navigation";
+	import { afterNavigate, goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import ChatWindow from "../../components/ChatWindow.svelte";
 	import ConversationList from "../../components/ConversationList.svelte";
@@ -11,13 +11,14 @@
 	const chatClient: ChatClient = new ChatClient();
 
 	let conversationId: string | null = page.url.searchParams.get("conversation");
-	let lastUrl: string = page.url.href;
 	let conversations: ConversationSummary[] = [];
 	let isLoadingConversations: boolean = false;
+	let isLoadingConversation: boolean = false;
 	let conversationError: string | null = null;
 	let isStreaming: boolean = false;
 	let resetToken: number = 0;
 	let loadedForUser: boolean = false;
+	let lastUserId: string | null = null;
 
 	function updateUrl(id: string | null, replace: boolean): void {
 		const url = new URL(resolve('/chat'), page.url.href);
@@ -31,20 +32,38 @@
 	}
 
 	function selectConversation(id: string): void {
-		if (isStreaming) return;
+		if (isStreaming || isLoadingConversation) return;
 		conversationId = id;
 		updateUrl(id, false);
 	}
 
 	function startNewChat(): void {
-		if (isStreaming) return;
+		if (isStreaming || isLoadingConversation) return;
 		resetToken += 1;
 		conversationId = null;
 		updateUrl(null, false);
 	}
 
+	function clearConversationSelection(): void {
+		// Forced resets (sign-out, account switch, deleted chat) replace the
+		// history entry so Back cannot reopen a chat this user cannot load.
+		resetToken += 1;
+		conversationId = null;
+		updateUrl(null, true);
+	}
+
 	function handleConversationChange(id: string | null): void {
-		if (id === null || id === conversationId) return;
+		if (id === null) {
+			// A resume failed (for example, the chat was deleted elsewhere).
+			// Keep the visible error but detach the URL from the dead chat.
+			if (conversationId !== null) {
+				conversationId = null;
+				updateUrl(null, true);
+			}
+			return;
+		}
+
+		if (id === conversationId) return;
 
 		// A new conversation was created mid-stream. Replace the URL instead of
 		// pushing an entry, and refresh the sidebar title/timestamp.
@@ -59,6 +78,10 @@
 
 	function handleStreamingChange(streaming: boolean): void {
 		isStreaming = streaming;
+	}
+
+	function handleLoadingChange(loading: boolean): void {
+		isLoadingConversation = loading;
 	}
 
 	async function loadConversations(): Promise<void> {
@@ -79,13 +102,13 @@
 	}
 
 	async function handleDelete(id: string): Promise<void> {
-		if (isStreaming) return;
+		if (isStreaming || isLoadingConversation) return;
 		if (typeof window !== "undefined" && !window.confirm("Delete this chat?")) return;
 
 		chatClient.authIdToken = $authentication.id_token ?? "";
 		try {
 			await chatClient.deleteConversation(id);
-			if (conversationId === id) startNewChat();
+			if (conversationId === id) clearConversationSelection();
 			await loadConversations();
 		} catch (error: unknown) {
 			conversationError = error instanceof Error
@@ -94,27 +117,46 @@
 		}
 	}
 
+	// Drop the previous user's data when signing out or switching accounts.
+	$: if ($authentication.firebase_controlled) {
+		const userId: string | null = $authentication.unique_user_id;
+		if (userId !== lastUserId) {
+			const previous: string | null = lastUserId;
+			// Read on the next reactive run, not later in this block.
+			// eslint-disable-next-line no-useless-assignment
+			lastUserId = userId;
+			if (previous !== null) {
+				clearConversationSelection();
+				conversations = [];
+				loadedForUser = false;
+			}
+		}
+	}
+
 	// Load the saved list after Firebase resolves the signed-in user.
 	$: if ($authentication.user_active && !loadedForUser) {
+		// Read on a later reactive run and in the template.
+		// eslint-disable-next-line no-useless-assignment
 		loadedForUser = true;
 		void loadConversations();
 	}
 
-	$: if ($authentication.firebase_controlled && !$authentication.user_active &&
-		loadedForUser) {
-		// Read on the next reactive run, not later in this block.
-		// eslint-disable-next-line no-useless-assignment
-		loadedForUser = false;
-		conversations = [];
-	}
+	// `$app/state` is rune-based, so a legacy `$:` block cannot observe it.
+	// afterNavigate fires on the initial load and on Back/Forward.
+	afterNavigate(({ to }) => {
+		if (to === null || to.url.pathname !== resolve('/chat')) return;
 
-	// Keep selection in sync with browser back/forward and pasted links.
-	$: if (page.url.href !== lastUrl) {
-		// Read on the next reactive run, not later in this block.
-		// eslint-disable-next-line no-useless-assignment
-		lastUrl = page.url.href;
-		conversationId = page.url.searchParams.get("conversation");
-	}
+		const fromUrl: string | null = to.url.searchParams.get("conversation");
+		if (fromUrl === conversationId) return;
+
+		if (isStreaming) {
+			// Keep the URL on the conversation that is actually streaming.
+			updateUrl(conversationId, true);
+			return;
+		}
+
+		conversationId = fromUrl;
+	});
 </script>
 
 <svelte:head>
@@ -130,7 +172,7 @@
 			<ConversationList
 				{conversations}
 				selectedId={conversationId}
-				disabled={isStreaming}
+				disabled={isStreaming || isLoadingConversation}
 				loading={isLoadingConversations}
 				error={conversationError}
 				onSelect={selectConversation}
@@ -144,6 +186,7 @@
 					onConversationChange={handleConversationChange}
 					onTurnComplete={handleTurnComplete}
 					onStreamingChange={handleStreamingChange}
+					onLoadingChange={handleLoadingChange}
 				/>
 			</div>
 		</div>

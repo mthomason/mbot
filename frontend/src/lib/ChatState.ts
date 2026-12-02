@@ -88,7 +88,10 @@ export function hydrateChatState(
  * @param {string} conversationId
  * @returns {ChatState}
  */
-export function setConversationId(state: ChatState, conversationId: string): ChatState {
+export function setConversationId(
+	state: ChatState,
+	conversationId: string | null
+): ChatState {
 	return { ...state, conversationId };
 }
 

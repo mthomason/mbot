@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { signIn } from './support/auth';
+import { signIn, signOut } from './support/auth';
 
 const PREVIEW_ORIGIN = 'http://127.0.0.1:4173';
 
@@ -49,7 +49,8 @@ const savedMessages = [
 
 async function mockHistoryApi(
 	page: Page,
-	summaries: Array<typeof savedSummary>
+	summaries: Array<typeof savedSummary>,
+	detailGate: Promise<void> = Promise.resolve()
 ): Promise<void> {
 	await page.route('http://localhost:8000/chat/conversations**', async (route) => {
 		const request = route.request();
@@ -70,6 +71,7 @@ async function mockHistoryApi(
 		}
 
 		if (request.method() === 'GET') {
+			await detailGate;
 			await route.fulfill({
 				status: 200,
 				headers: { ...corsHeaders, 'content-type': 'application/json' },
@@ -224,4 +226,146 @@ test('deletes a saved chat', async ({ page }) => {
 
 	await expect(page.getByRole('button', { name: /^Saved chat/ })).toHaveCount(0);
 	await expect(page).not.toHaveURL(/conversation=chat-1/);
+});
+
+test('follows browser history between saved chats and new chats', async ({ page }) => {
+	await mockHistoryApi(page, [{ ...savedSummary }]);
+
+	await page.goto('/chat');
+	await signIn(page);
+	await page.getByRole('button', { name: /^Saved chat/ }).click();
+	await expect(page).toHaveURL(/conversation=chat-1/);
+	await expect(page.locator('.user')).toContainText('What time is it?');
+
+	await page.getByRole('button', { name: 'New chat' }).click();
+	await expect(page).not.toHaveURL(/conversation=/);
+
+	await page.goBack();
+	await expect(page).toHaveURL(/conversation=chat-1/);
+	await expect(page.locator('.user')).toContainText('What time is it?');
+	await expect(page.locator('.tool-activity')).toContainText('get_local_time');
+});
+
+test('does not reuse the previous conversation after New chat', async ({ page }) => {
+	await mockHistoryApi(page, [{ ...savedSummary }]);
+	const bodies: unknown[] = [];
+	await mockChat(
+		page,
+		[
+			{
+				user_id: 'e2e-user',
+				conversation_id: 'chat-2',
+				content: 'Fresh answer.',
+				is_end: true
+			}
+		],
+		(body) => bodies.push(body)
+	);
+
+	await page.goto('/chat');
+	await signIn(page);
+	await page.getByRole('button', { name: /^Saved chat/ }).click();
+	await expect(page.locator('.user')).toContainText('What time is it?');
+
+	await page.getByRole('button', { name: 'New chat' }).click();
+	await expect(page.locator('.user')).toHaveCount(0);
+
+	await page.getByPlaceholder('Write a message...').fill('Fresh start');
+	await page.getByRole('button', { name: 'Send' }).click();
+
+	await expect(page.locator('.bot').last()).toContainText('Fresh answer.');
+	expect(bodies[0]).toEqual({ message: 'Fresh start' });
+});
+
+test('clears the selected chat when signing out', async ({ page }) => {
+	await mockHistoryApi(page, [{ ...savedSummary }]);
+
+	await page.goto('/chat');
+	await signIn(page);
+	await page.getByRole('button', { name: /^Saved chat/ }).click();
+	await expect(page.locator('.user')).toContainText('What time is it?');
+
+	await signOut(page);
+
+	await expect(page.getByRole('alert')).toContainText('You are not logged in');
+	await expect(page.locator('.user')).toHaveCount(0);
+	await expect(page).not.toHaveURL(/conversation=chat-1/);
+});
+
+test('disables history controls while a transcript loads', async ({ page }) => {
+	let releaseDetail: () => void = () => {};
+	const detailGate = new Promise<void>((resolve) => {
+		releaseDetail = resolve;
+	});
+	await mockHistoryApi(page, [{ ...savedSummary }], detailGate);
+
+	await page.goto('/chat');
+	await signIn(page);
+	await page.getByRole('button', { name: /^Saved chat/ }).click();
+
+	await expect(page.getByRole('button', { name: 'New chat' })).toBeDisabled();
+	await expect(page.getByRole('button', { name: /^Saved chat/ })).toBeDisabled();
+
+	releaseDetail();
+
+	await expect(page.locator('.user')).toContainText('What time is it?');
+	await expect(page.getByRole('button', { name: 'New chat' })).toBeEnabled();
+});
+
+test('recovers when a saved chat was deleted elsewhere', async ({ page }) => {
+	await mockHistoryApi(page, [{ ...savedSummary }]);
+	const bodies: unknown[] = [];
+	let postCount = 0;
+
+	await page.route('http://localhost:8000/chat', async (route) => {
+		const request = route.request();
+		if (request.method() === 'OPTIONS') {
+			await route.fulfill({ status: 204, headers: corsHeaders });
+			return;
+		}
+
+		postCount += 1;
+		bodies.push(JSON.parse(request.postData() ?? '{}'));
+
+		if (postCount === 1) {
+			await route.fulfill({
+				status: 404,
+				headers: { ...corsHeaders, 'content-type': 'application/json' },
+				body: JSON.stringify({ detail: 'Conversation not found' })
+			});
+			return;
+		}
+
+		await route.fulfill({
+			status: 200,
+			headers: { ...corsHeaders, 'content-type': 'application/x-ndjson' },
+			body: JSON.stringify({
+				user_id: 'e2e-user',
+				conversation_id: 'chat-new',
+				content: 'Recovered.',
+				is_end: true
+			}) + '\n'
+		});
+	});
+
+	await page.goto('/chat');
+	await signIn(page);
+	await page.getByRole('button', { name: /^Saved chat/ }).click();
+	await expect(page.locator('.user')).toContainText('What time is it?');
+
+	await page.getByPlaceholder('Write a message...').fill('First try');
+	await page.getByRole('button', { name: 'Send' }).click();
+	await expect(page.locator('.bot').last()).toContainText('Conversation not found');
+	await expect(page).not.toHaveURL(/conversation=chat-1/);
+
+	await page.getByPlaceholder('Write a message...').fill('Second try');
+	await page.getByRole('button', { name: 'Send' }).click();
+	await expect(page.locator('.bot').last()).toContainText('Recovered.');
+	await expect(page).toHaveURL(/conversation=chat-new/);
+
+	expect(bodies[0]).toEqual({
+		message: 'First try',
+		conversation_id: 'chat-1'
+	});
+	expect(bodies[1]).toEqual({ message: 'Second try' });
 });

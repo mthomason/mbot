@@ -15,14 +15,21 @@
 	export let onConversationChange: (id: string | null) => void = () => {};
 	export let onTurnComplete: () => void = () => {};
 	export let onStreamingChange: (streaming: boolean) => void = () => {};
+	export let onLoadingChange: (loading: boolean) => void = () => {};
 
 	let chatClient: ChatClient = new ChatClient();
 	let chatWindowElement: HTMLDivElement;
 	let agentEnabled: boolean = false;
-	let loadedConversationId: string | null = null;
+	// Internal bookkeeping rather than UI state: mutating these properties must
+	// not re-trigger the reactive selection block.
+	const loadState: { loadedConversationId: string | null; requestId: number } = {
+		loadedConversationId: null,
+		requestId: 0
+	};
 	let lastPropConversationId: string | null = null;
 	let lastResetToken: number = resetToken;
 	let isLoadingConversation: boolean = false;
+	let lastUserId: string | null = null;
 	const markdownDecoder: InstanceType<typeof MarkdownIt> = new MarkdownIt();
 	const {
 		chat,
@@ -57,6 +64,21 @@
 		return text || `Chat request failed (${response.status})`;
 	}
 
+	function setLoading(loading: boolean): void {
+		isLoadingConversation = loading;
+		onLoadingChange(loading);
+	}
+
+	// Reading the bookkeeping through helpers keeps it out of the reactive
+	// statement's dependency graph; it is only a re-entry guard.
+	function hasLoadedConversation(): boolean {
+		return loadState.loadedConversationId !== null;
+	}
+
+	function isConversationLoaded(id: string): boolean {
+		return loadState.loadedConversationId === id;
+	}
+
 	/**
 	 * @function resetChat
 	 * @description
@@ -64,9 +86,12 @@
 	 * @returns void
 	 */
 	function resetChat(): void {
+		// Invalidate any in-flight transcript fetch before clearing state.
+		loadState.requestId += 1;
+		setLoading(false);
 		chatClient.userChatPrompt = "";
 		chatClient.conversationId = null;
-		loadedConversationId = null;
+		loadState.loadedConversationId = null;
 		reset();
 	}
 
@@ -78,21 +103,31 @@
 	 * @returns {Promise<void>}
 	 */
 	async function loadConversation(id: string): Promise<void> {
+		const requestId: number = ++loadState.requestId;
 		chatClient.authIdToken = $authentication?.id_token ?? "";
-		isLoadingConversation = true;
+		setLoading(true);
 		try {
 			const detail = await chatClient.fetchConversation(id);
+
+			// A New chat click, a different selection, or a sign-out may have
+			// happened while this request was in flight.
+			if (requestId !== loadState.requestId || conversationId !== id) return;
+
 			chatClient.conversationId = detail.id;
+			loadState.loadedConversationId = detail.id;
 			hydrate(detail.id, detail.messages);
 		} catch (error: unknown) {
+			if (requestId !== loadState.requestId) return;
+
 			chatClient.conversationId = null;
+			loadState.loadedConversationId = null;
 			reset();
 			appendError(
 				error instanceof Error ? error.message : "Unable to load the conversation."
 			);
 			console.error(error);
 		} finally {
-			isLoadingConversation = false;
+			if (requestId === loadState.requestId) setLoading(false);
 		}
 	}
 
@@ -106,16 +141,21 @@
 		resetChat();
 	}
 
+	// Never carry one user's transcript or resume id into another session.
+	$: if ($authentication.unique_user_id !== lastUserId) {
+		// eslint-disable-next-line no-useless-assignment
+		lastUserId = $authentication.unique_user_id;
+		resetChat();
+	}
+
 	// React to the parent selecting a conversation, but not to the id this
 	// component adopted after creating one (that would reload mid-stream).
 	$: if ($authentication.user_active && conversationId !== lastPropConversationId) {
 		// eslint-disable-next-line no-useless-assignment
 		lastPropConversationId = conversationId;
 		if (conversationId === null) {
-			if (loadedConversationId !== null) resetChat();
-		} else if (conversationId !== loadedConversationId) {
-			// eslint-disable-next-line no-useless-assignment
-			loadedConversationId = conversationId;
+			if (hasLoadedConversation()) resetChat();
+		} else if (!isConversationLoaded(conversationId)) {
 			void loadConversation(conversationId);
 		}
 	}
@@ -143,7 +183,19 @@
 		try {
 			const response: Response = await chatClient.postChatMessage(prompt);
 			if (!response.ok) {
-				throw new Error(await readErrorDetail(response));
+				const detail: string = await readErrorDetail(response);
+
+				if ((response.status === 404 || response.status === 410) &&
+					chatClient.conversationId !== null) {
+					// The saved chat was deleted elsewhere. Drop the dead resume
+					// target so the next send starts a new conversation.
+					chatClient.conversationId = null;
+					loadState.loadedConversationId = null;
+					setConversationId(null);
+					onConversationChange(null);
+				}
+
+				throw new Error(detail);
 			}
 
 			const parser = new ChatStreamParser();
@@ -153,7 +205,7 @@
 					// Adopt the server-assigned id once, then let the stream
 					// continue in the same component instance.
 					chatClient.conversationId = streamEvent.conversationId;
-					loadedConversationId = streamEvent.conversationId;
+					loadState.loadedConversationId = streamEvent.conversationId;
 					setConversationId(streamEvent.conversationId);
 					onConversationChange(streamEvent.conversationId);
 				}

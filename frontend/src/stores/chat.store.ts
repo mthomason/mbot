@@ -20,7 +20,7 @@ export interface ChatStore {
 	applyChatEvent(event: ChatStreamEvent): void;
 	endTurn(): void;
 	appendError(content: string): void;
-	setConversationId(conversationId: string): void;
+	setConversationId(conversationId: string | null): void;
 	hydrate(conversationId: string, messages: TranscriptMessage[]): void;
 	reset(): void;
 }
@@ -59,7 +59,7 @@ export function createChatStore(): ChatStore {
 			);
 		},
 
-		setConversationId(conversationId: string): void {
+		setConversationId(conversationId: string | null): void {
 			store.update((state) => setConversationId(state, conversationId));
 		},
 
