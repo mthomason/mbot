@@ -7,6 +7,7 @@
 	import ChatStreamParser from "../lib/ChatStreamParser.ts";
 	import { createChatStore } from "../stores/chat.store.ts";
 	import { authentication } from "../stores/auth.store.ts";
+	import Login from "./Login.svelte";
 
 	let chatClient: ChatClient = new ChatClient();
 	let chatWindowElement: HTMLDivElement;
@@ -21,6 +22,15 @@
 		beginUserTurn,
 		endTurn
 	} = createChatStore();
+
+	// Read auth state through helpers so the gate stays in sync with the store.
+	function authResolved(): boolean {
+		return $authentication.firebase_controlled;
+	}
+
+	function isAuthenticated(): boolean {
+		return $authentication.user_active;
+	}
 
 	function renderMarkdown(content: string): string {
 		return markdownDecoder.render(content);
@@ -53,7 +63,7 @@
 	 * @returns void
 	 */
 	async function sendChatMessageAsync(event: Event) {
-		if ($chat.isStreaming || !chatClient.userChatPrompt) return;
+		if (!isAuthenticated() || $chat.isStreaming || !chatClient.userChatPrompt) return;
 
 		event.preventDefault();
 
@@ -151,6 +161,24 @@
 	});
 </script>
 
+{#if !authResolved()}
+	<div id="login-required-note"
+		 class="mb-3 rounded-lg border border-gray-300 bg-gray-100 p-3 text-sm
+				text-gray-700 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+		 role="status">
+		Checking sign-in status…
+	</div>
+{:else if !isAuthenticated()}
+	<div id="login-required-note"
+		 class="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg
+				border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900
+				dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+		 role="alert">
+		<p>You are not logged in. Please log in to use the chat.</p>
+		<Login />
+	</div>
+{/if}
+
 <div id="chat-window" bind:this={chatWindowElement}
 	 aria-busy={$chat.isStreaming}
 	 class="w-full h-96 overflow-auto p-4 bg-surface-200 rounded-lg variant-filled-surface">
@@ -183,8 +211,10 @@
 </div>
 
 <div class="mt-3">
-	<label class="flex items-center gap-2 text-sm" for="agent-toggle">
-		<input id="agent-toggle" type="checkbox" bind:checked={agentEnabled} />
+	<label class="flex items-center gap-2 text-sm {isAuthenticated() ? '' : 'opacity-60'}"
+		   for="agent-toggle">
+		<input id="agent-toggle" type="checkbox" bind:checked={agentEnabled}
+			   disabled={!isAuthenticated()} />
 		Use agent example (tool use)
 	</label>
 
@@ -212,15 +242,18 @@
 	<textarea bind:value={chatClient.userChatPrompt}
 			  on:keydown={handleKeyDown}
 			  class="bg-surface-200 ring-0 flex-grow mx-2 p-2
-						rounded-lg border-2 border-gray-200 text-black"
+						rounded-lg border-2 border-gray-200 text-black
+						disabled:cursor-not-allowed disabled:opacity-60"
 			  name="prompt"
 			  id="prompt"
 			  placeholder="Write a message..."
+			  disabled={!isAuthenticated()}
+			  aria-describedby={!isAuthenticated() ? "login-required-note" : undefined}
 			  rows="1">
 	</textarea>
 	<button class="variant-filled-primary bg-blue-500 text-white p-2
-						rounded-lg"
-			disabled={$chat.isStreaming}
+						rounded-lg disabled:cursor-not-allowed disabled:opacity-60"
+			disabled={!isAuthenticated() || $chat.isStreaming}
 			on:click={handleClick}>Send</button>
 </div>
 

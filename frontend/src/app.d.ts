@@ -13,3 +13,11 @@ declare module '*.postcss' {
 	const css: string;
 	export default css;
 }
+
+interface Window {
+	/** Test-only sign-in stub exposed when the E2E auth bypass is built in. */
+	mbotE2EAuth?: {
+		signIn(): void;
+		signOut(): void;
+	};
+}
