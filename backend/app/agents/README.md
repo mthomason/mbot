@@ -41,6 +41,26 @@ The checkbox is all-or-nothing: enabling it lets the agent use every registered
 tool. The UI fetches `GET /chat/agent/tools` (public capability metadata) to
 show that list, so registering a tool also updates what the checkbox explains.
 
+## History and replay
+
+Conversation history is owned by the chat endpoint and the storage layer, not
+by this module. For a resumed chat, the endpoint loads the last user/assistant
+rows and passes them as `messages` to `stream_agent_events`. The Agent's
+`instructions` supply the system prompt, so callers do not add one.
+
+Tool activity is saved for replay:
+
+- The endpoint turns `tool_start` / `tool_end` events into one `role='tool'`
+  row, with `tool_status` moving from `running` to `done`.
+- Assistant text between tools is buffered and flushed, so the saved order
+  (`assistant`, `tool`, `assistant`) matches the live stream.
+- Tool rows are replay-only; they are not sent back to the model on later
+  turns.
+
+If the client disconnects mid-run, the endpoint still saves the accumulated
+transcript. The schema, ownership rules, and extension recipes are in the
+[storage guide](../storage/README.md).
+
 ## Registered tools
 
 | Tool | Purpose |

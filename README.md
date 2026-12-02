@@ -35,7 +35,7 @@ This project is designed for:
 - FastAPI Backend: Async API integration with OpenAI.
 - Secure Authentication: Firebase for user authentication.
 - Saved Chat History: Per-user conversations persisted in SQLite, with resume,
-  delete, and tool-activity replay.
+  delete, deep links, and tool-activity replay.
 - Opt-in Agent Example: Toggle a tool-using agent built with the OpenAI Agents SDK.
 - Boilerplate for AI Apps: A great foundation for interactive AI chat solutions.
 
@@ -255,41 +255,158 @@ When you are signed out, the chat input and controls are disabled and the chat w
 
 ## Chat History
 
-Chats are saved per authenticated user. The conversation list on the **Chat**
-page shows saved chats newest first. Selecting one reloads its transcript and
-continues it, so follow-up questions include prior turns as context. The delete
-button removes the conversation and its messages.
+Chats are saved server-side for the signed-in user. The **Chat** page has a
+history sidebar:
 
-- **Storage**: SQLite (`backend/data/mbot.sqlite3` by default). The store uses
-  WAL mode and creates its schema on startup.
-- **Ownership**: every request is scoped to the Firebase uid from the verified
-  ID token. A conversation that belongs to another user returns **404**, not
-  **403**, so its existence is not revealed.
-- **Context**: the last 20 conversational messages are sent to the model. Tool
-  activity is stored for replay but is not sent to the model.
-- **Replay**: tool calls appear in saved transcripts with their finished state.
-- **Resilience**: turns on the same conversation are serialized, client
-  disconnects still persist partial answers and tool activity, and provider
-  failures are reported in-band as an `error` stream record.
-- **Links**: the selected chat is reflected as `?conversation=<id>` on `/chat`,
-  so refresh and pasted links reopen the same conversation.
+- **New chat** starts an empty conversation. A conversation is created on the
+  first message, not when you click the button.
+- **Selecting a chat** reloads its transcript and continues it, so follow-up
+  messages include the saved turns as model context.
+- **Delete** removes the conversation and its messages.
+- **Deep links** use `?conversation=<id>`, so a reload or a shared link reopens
+  the same chat.
+
+The title comes from the first user message (whitespace collapsed and
+truncated). Rename is not implemented yet; see
+[Extending chat history](#extending-chat-history).
+
+### How a turn works
+
+```text
+Browser -> POST /chat {message, conversation_id?} -> FastAPI
+                                                     | verify Firebase token
+                                                     | lock conversation
+                                                     | read last 20 turns -> SQLite
+                                                     | save user message -> SQLite
+                                                     | call model
+Browser <- NDJSON message/tool_start/tool_end ------+
+                                                     | save assistant/tool rows -> SQLite
+                                                     | release lock
+```
+
+1. The browser sends `POST /chat` with the prompt and, when resuming, a
+   `conversation_id`.
+2. The backend verifies the Firebase ID token and resolves the authenticated
+   user id. It never accepts a user id from the request body.
+3. For an existing conversation it checks ownership (a foreign id is a 404) and
+   takes a per-conversation lock so two tabs cannot interleave turns.
+4. It reads the most recent `MAX_HISTORY_MESSAGES` user/assistant rows, then
+   saves the new user message.
+5. It calls the model. The default path uses Chat Completions; `"agent": true`
+   uses the Agents SDK. Records stream back as NDJSON.
+6. It saves the assistant text and any tool activity, releases the lock, and
+   finishes the response.
+
+Every NDJSON record includes the `conversation_id`, so a new chat learns its id
+from the first record and can resume it immediately.
+
+### Data model
+
+SQLite lives in `backend/data/mbot.sqlite3` by default.
+
+| Table | Purpose | Key columns |
+| --- | --- | --- |
+| `conversations` | One row per chat | `id` (UUID), `user_id`, `title`, `created_at`, `updated_at` |
+| `messages` | Ordered transcript rows | `id`, `conversation_id`, `role`, `content`, `tool_name`, `tool_call_id`, `tool_status`, `created_at` |
+
+`role` is `user`, `assistant`, or `tool`. Tool rows have an empty `content` and
+store the tool name, call id, and status; they render as the tool chips in the
+UI. The full schema and method reference are in the
+[storage guide](https://github.com/mthomason/mbot/blob/master/backend/app/storage/README.md).
+
+### API
 
 | Endpoint | Purpose |
 | --- | --- |
-| `POST /chat` | Stream a reply. Send `conversation_id` to resume; omit it to create a new chat. |
-| `GET /chat/conversations` | List the current user's conversations (newest first). |
-| `GET /chat/conversations/{id}` | Load one conversation and its transcript. |
-| `DELETE /chat/conversations/{id}` | Delete a conversation and its messages. |
+| `POST /chat` | Stream a reply. Omit `conversation_id` to create a chat; send it to resume. |
+| `GET /chat/conversations` | List the current user's chats, newest first. |
+| `GET /chat/conversations/{id}` | Load one chat and its ordered transcript. |
+| `DELETE /chat/conversations/{id}` | Delete a chat and its messages. |
 
-All endpoints require `Authorization: Bearer <firebase-id-token>`. The
-`POST /chat` response records include `conversation_id` so the client can adopt
-a server-created chat.
+All four require `Authorization: Bearer <firebase-id-token>`. A missing or
+invalid token is a 401. A conversation owned by someone else is a 404, so its
+existence is not revealed.
 
-The history UI reuses the same chat layers as the live stream: `ChatClient`
-fetches the conversation, `ChatState.hydrateChatState` rebuilds the entries
-(including tool rows), and `ChatWindow` renders them. See
-[`AGENTS.md`](https://github.com/mthomason/mbot/blob/master/AGENTS.md) for the
-maintenance notes.
+Example request and stream:
+
+```http
+POST /chat HTTP/1.1
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{"message": "What time is it?", "agent": true}
+```
+
+```json
+{"user_id":"...","conversation_id":"7f...","event":"tool_start","tool_name":"get_local_time","tool_call_id":"call-1","content":"","is_end":false}
+{"user_id":"...","conversation_id":"7f...","event":"tool_end","tool_name":"get_local_time","tool_call_id":"call-1","content":"","is_end":false}
+{"user_id":"...","conversation_id":"7f...","event":"message","content":"It is noon.","is_end":true}
+```
+
+### Design choices
+
+- **Model context:** only the last 20 user/assistant messages are sent to the
+  model. Change `MAX_HISTORY_MESSAGES` in
+  `backend/app/api/v1/endpoints/chat.py`. Tool rows are for replay and are not
+  sent back to the model.
+- **Persistence timing:** the user message is saved before the model call, so a
+  provider failure still leaves a visible chat. Assistant/tool rows are written
+  when the stream ends.
+- **Disconnects:** transcript writes are shielded from client cancellation, so
+  navigating away mid-answer still saves what was produced.
+- **Failures:** once a stream has started, provider errors are reported in-band
+  instead of being raised as HTTP exceptions; unexpected errors use an `error`
+  record.
+- **Concurrency:** a per-conversation `asyncio.Lock` serializes turns in one
+  process. A multi-worker deployment should replace it with a shared lock or
+  database-level turn sequencing.
+- **Ownership:** every store method takes the authenticated `user_id` and scopes
+  the SQL. Frontend gating is only a UX convenience; the backend is the security
+  boundary.
+- **Storage:** SQLite keeps the template dependency-free and easy to run. The
+  store sits behind a small class so it can be replaced (for example with
+  Postgres) without changing the endpoint contract.
+
+### Code map
+
+| Layer | File |
+| --- | --- |
+| Auth, validation, streaming, conversation orchestration | `backend/app/api/v1/endpoints/chat.py` |
+| Conversation list/detail/delete API | `backend/app/api/v1/endpoints/conversations.py` |
+| SQLite store and schema | `backend/app/storage/conversations.py` |
+| Store guide and extension recipes | `backend/app/storage/README.md` |
+| HTTP client and response mapping | `frontend/src/lib/ChatClient.ts` |
+| Transcript hydration and pure state transitions | `frontend/src/lib/ChatState.ts` |
+| Sidebar and URL selection | `frontend/src/routes/chat/+page.svelte`, `frontend/src/components/ConversationList.svelte` |
+| Chat rendering and stream consumption | `frontend/src/components/ChatWindow.svelte` |
+
+### Extending chat history
+
+| Goal | Where to start |
+| --- | --- |
+| Change the context window | `MAX_HISTORY_MESSAGES` in `backend/app/api/v1/endpoints/chat.py` |
+| Add a conversation field (rename, archive, pin) | Add a column in `backend/app/storage/conversations.py`, update the dataclass and API response, then the sidebar |
+| Add an endpoint | `backend/app/api/v1/endpoints/conversations.py`; include the router in `backend/main.py` |
+| Change the sidebar or replay UI | `frontend/src/routes/chat/+page.svelte`, `frontend/src/components/ConversationList.svelte`, `frontend/src/components/ChatWindow.svelte` |
+| Change transcript hydration | `frontend/src/lib/ChatState.ts` (`hydrateChatState`) |
+| Swap SQLite for another store | Keep the `ConversationStore` method contract and replace its implementation |
+| Add pagination or search | Extend `list_conversations`; SQLite FTS5 is a good fit for search |
+
+The [storage guide](https://github.com/mthomason/mbot/blob/master/backend/app/storage/README.md)
+walks through the schema, ownership rules, migrations, and these extension
+recipes in more detail.
+
+### Production notes
+
+SQLite and the in-process lock are appropriate for a starter/demo and a
+single-process deployment. Before production:
+
+- Move to a database with concurrent writers if you expect many simultaneous
+  users.
+- Replace the in-process turn lock with a shared lock or turn sequencing.
+- Treat message content as sensitive: add encryption at rest, retention, and
+  user export/deletion controls.
+- Cache Firebase certificates instead of fetching them per request.
 
 ## Agent Example
 
