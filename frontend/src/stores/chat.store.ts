@@ -4,9 +4,12 @@ import { writable, type Writable } from "svelte/store";
 import {
 	addUserMessage,
 	createChatState,
+	hydrateChatState,
 	reduceChatEvent,
+	setConversationId,
 	setStreaming,
-	type ChatState
+	type ChatState,
+	type TranscriptMessage
 } from "../lib/ChatState";
 import type { ChatStreamEvent } from "../lib/ChatStreamParser";
 
@@ -17,12 +20,15 @@ export interface ChatStore {
 	applyChatEvent(event: ChatStreamEvent): void;
 	endTurn(): void;
 	appendError(content: string): void;
+	setConversationId(conversationId: string): void;
+	hydrate(conversationId: string, messages: TranscriptMessage[]): void;
+	reset(): void;
 }
 
 /**
  * @description
- * Create a chat store for one chat window. Keeping the store per component
- * preserves the previous behavior where navigating away cleared the chat.
+ * Create a chat store for one chat window. The store owns the live transcript,
+ * while the page owns which saved conversation is selected.
  * @returns {ChatStore}
  */
 export function createChatStore(): ChatStore {
@@ -45,8 +51,24 @@ export function createChatStore(): ChatStore {
 
 		appendError(content: string): void {
 			store.update((state) =>
-				reduceChatEvent(state, { type: "error", content: `Error: ${content}` })
+				reduceChatEvent(state, {
+					type: "error",
+					content: `Error: ${content}`,
+					conversationId: state.conversationId
+				})
 			);
+		},
+
+		setConversationId(conversationId: string): void {
+			store.update((state) => setConversationId(state, conversationId));
+		},
+
+		hydrate(conversationId: string, messages: TranscriptMessage[]): void {
+			store.set(hydrateChatState(conversationId, messages));
+		},
+
+		reset(): void {
+			store.set(createChatState());
 		}
 	};
 }

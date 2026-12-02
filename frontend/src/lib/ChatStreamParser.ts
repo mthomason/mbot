@@ -7,15 +7,16 @@
  * @typedef {Object} ChatStreamEvent
  */
 export type ChatStreamEvent =
-	| { type: "message"; content: string; isEnd: boolean }
-	| { type: "tool_start"; toolName: string; toolCallId: string | null }
-	| { type: "tool_end"; toolName: string | null; toolCallId: string | null }
-	| { type: "error"; content: string };
+	| { type: "message"; content: string; isEnd: boolean; conversationId: string | null }
+	| { type: "tool_start"; toolName: string; toolCallId: string | null; conversationId: string | null }
+	| { type: "tool_end"; toolName: string | null; toolCallId: string | null; conversationId: string | null }
+	| { type: "error"; content: string; conversationId: string | null };
 
 interface RawChatChunk {
 	content?: string;
 	is_end?: boolean;
 	event?: string;
+	conversation_id?: string | null;
 	tool_name?: string | null;
 	tool_call_id?: string | null;
 }
@@ -114,32 +115,37 @@ export default class ChatStreamParser {
 
 		try {
 			const chunk = JSON.parse(trimmed) as RawChatChunk;
+			const conversationId: string | null = chunk.conversation_id ?? null;
 			switch (chunk.event) {
 				case "tool_start":
 					return {
 						type: "tool_start",
 						toolName: chunk.tool_name || "tool",
-						toolCallId: chunk.tool_call_id ?? null
+						toolCallId: chunk.tool_call_id ?? null,
+						conversationId
 					};
 				case "tool_end":
 					return {
 						type: "tool_end",
 						toolName: chunk.tool_name ?? null,
-						toolCallId: chunk.tool_call_id ?? null
+						toolCallId: chunk.tool_call_id ?? null,
+						conversationId
 					};
 				case "error":
 					return {
 						type: "error",
-						content: chunk.content || "The agent request failed."
+						content: chunk.content || "The agent request failed.",
+						conversationId
 					};
 				case "done":
-					return { type: "message", content: "", isEnd: true };
+					return { type: "message", content: "", isEnd: true, conversationId };
 				default:
 					// Older servers omit `event`; treat those records as text.
 					return {
 						type: "message",
 						content: chunk.content ?? "",
-						isEnd: chunk.is_end === true
+						isEnd: chunk.is_end === true,
+						conversationId
 					};
 			}
 		} catch (error) {

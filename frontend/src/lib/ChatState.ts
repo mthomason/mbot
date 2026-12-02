@@ -23,16 +23,73 @@ export interface ChatState {
 	entries: ChatEntry[];
 	isStreaming: boolean;
 	nextEntryId: number;
+	conversationId: string | null;
+}
+
+/** One message as stored by the backend and replayed into the UI. */
+export interface TranscriptMessage {
+	role: "user" | "assistant" | "tool";
+	content: string;
+	toolName?: string | null;
+	toolCallId?: string | null;
+	toolStatus?: "running" | "done" | null;
 }
 
 /**
  * @description
  * Create an empty chat state. Entry ids make Svelte's keyed ``#each`` stable
  * while text streams in.
+ * @param {string | null} conversationId Saved conversation to continue, if any.
  * @returns {ChatState}
  */
-export function createChatState(): ChatState {
-	return { entries: [], isStreaming: false, nextEntryId: 1 };
+export function createChatState(conversationId: string | null = null): ChatState {
+	return { entries: [], isStreaming: false, nextEntryId: 1, conversationId };
+}
+
+/**
+ * @description
+ * Rebuild the UI state from a saved transcript, including tool activity.
+ * @param {string} conversationId
+ * @param {TranscriptMessage[]} messages Ordered transcript rows.
+ * @returns {ChatState}
+ */
+export function hydrateChatState(
+	conversationId: string,
+	messages: TranscriptMessage[]
+): ChatState {
+	let nextEntryId: number = 1;
+	const entries: ChatEntry[] = messages.map((message): ChatEntry => {
+		const id: number = nextEntryId++;
+		if (message.role === "tool") {
+			return {
+				id,
+				kind: "tool",
+				name: message.toolName ?? "tool",
+				status: message.toolStatus === "running" ? "running" : "done",
+				callId: message.toolCallId ?? null
+			};
+		}
+
+		return {
+			id,
+			kind: "message",
+			role: message.role === "assistant" ? "bot" : "user",
+			content: message.content
+		};
+	});
+
+	return { entries, isStreaming: false, nextEntryId, conversationId };
+}
+
+/**
+ * @description
+ * Record the server-assigned id after a new conversation starts.
+ * @param {ChatState} state
+ * @param {string} conversationId
+ * @returns {ChatState}
+ */
+export function setConversationId(state: ChatState, conversationId: string): ChatState {
+	return { ...state, conversationId };
 }
 
 /**

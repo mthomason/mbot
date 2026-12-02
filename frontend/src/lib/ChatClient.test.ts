@@ -88,6 +88,140 @@ describe('ChatClient', () => {
 		);
 	});
 
+	it('resumes a saved conversation when an id is set', async () => {
+		const fetch = useFetchMock();
+		fetch.mockResolvedValue(new Response('', { status: 200 }));
+
+		const client = new ChatClient();
+		client.authIdToken = 'token-123';
+		client.conversationId = 'chat-1';
+
+		await client.postChatMessage('Continue');
+
+		expect(fetch).toHaveBeenCalledWith('http://localhost:8000/chat', {
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json',
+				Authorization: 'Bearer token-123'
+			},
+			body: JSON.stringify({ message: 'Continue', conversation_id: 'chat-1' })
+		});
+	});
+
+	it('lists saved conversations and maps the response fields', async () => {
+		const fetch = useFetchMock();
+		fetch.mockResolvedValue(
+			new Response(
+				JSON.stringify([
+					{
+						id: 'chat-1',
+						title: 'First chat',
+						created_at: '2026-12-01T10:00:00+00:00',
+						updated_at: '2026-12-01T10:05:00+00:00',
+						message_count: 4
+					}
+				]),
+				{ status: 200 }
+			)
+		);
+
+		const client = new ChatClient();
+		client.authIdToken = 'token-123';
+
+		await expect(client.listConversations()).resolves.toEqual([
+			{
+				id: 'chat-1',
+				title: 'First chat',
+				createdAt: '2026-12-01T10:00:00+00:00',
+				updatedAt: '2026-12-01T10:05:00+00:00',
+				messageCount: 4
+			}
+		]);
+		expect(fetch).toHaveBeenCalledWith(
+			'http://localhost:8000/chat/conversations',
+			{ headers: { Authorization: 'Bearer token-123' } }
+		);
+	});
+
+	it('loads a saved conversation transcript', async () => {
+		const fetch = useFetchMock();
+		fetch.mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					id: 'chat-1',
+					title: 'Tools',
+					created_at: '2026-12-01T10:00:00+00:00',
+					updated_at: '2026-12-01T10:05:00+00:00',
+					messages: [
+						{
+							id: 1,
+							role: 'user',
+							content: 'What time is it?',
+							tool_name: null,
+							tool_call_id: null,
+							tool_status: null,
+							created_at: '2026-12-01T10:00:00+00:00'
+						},
+						{
+							id: 2,
+							role: 'tool',
+							content: '',
+							tool_name: 'get_local_time',
+							tool_call_id: 'call-1',
+							tool_status: 'done',
+							created_at: '2026-12-01T10:00:01+00:00'
+						}
+					]
+				}),
+				{ status: 200 }
+			)
+		);
+
+		const client = new ChatClient();
+		client.authIdToken = 'token-123';
+
+		const detail = await client.fetchConversation('chat-1');
+
+		expect(detail.messages[1]).toEqual({
+			id: 2,
+			role: 'tool',
+			content: '',
+			toolName: 'get_local_time',
+			toolCallId: 'call-1',
+			toolStatus: 'done',
+			createdAt: '2026-12-01T10:00:01+00:00'
+		});
+		expect(fetch).toHaveBeenCalledWith(
+			'http://localhost:8000/chat/conversations/chat-1',
+			{ headers: { Authorization: 'Bearer token-123' } }
+		);
+	});
+
+	it('deletes a saved conversation', async () => {
+		const fetch = useFetchMock();
+		fetch.mockResolvedValue(new Response(null, { status: 204 }));
+
+		const client = new ChatClient();
+		client.authIdToken = 'token-123';
+
+		await expect(client.deleteConversation('chat-1')).resolves.toBeUndefined();
+		expect(fetch).toHaveBeenCalledWith(
+			'http://localhost:8000/chat/conversations/chat-1',
+			{ method: 'DELETE', headers: { Authorization: 'Bearer token-123' } }
+		);
+	});
+
+	it('rejects when a saved conversation cannot be loaded', async () => {
+		const fetch = useFetchMock();
+		fetch.mockResolvedValue(new Response('', { status: 404 }));
+
+		const client = new ChatClient();
+
+		await expect(client.fetchConversation('missing')).rejects.toThrow(
+			'Unable to load conversation (404)'
+		);
+	});
+
 	it('propagates network errors', async () => {
 		const fetch = useFetchMock();
 		const error = new Error('network down');
