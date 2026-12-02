@@ -2,26 +2,6 @@ import { expect, test } from '@playwright/test';
 
 const PREVIEW_ORIGIN = 'http://127.0.0.1:4173';
 
-const AGENT_TOOLS = [
-	{
-		name: 'get_local_time',
-		description: 'Return the current local time for an IANA time zone.'
-	}
-];
-
-test.beforeEach(async ({ page }) => {
-	await page.route('http://localhost:8000/chat/agent/tools', async (route) => {
-		await route.fulfill({
-			status: 200,
-			headers: {
-				'access-control-allow-origin': PREVIEW_ORIGIN,
-				'content-type': 'application/json'
-			},
-			body: JSON.stringify(AGENT_TOOLS)
-		});
-	});
-});
-
 test('sends a prompt and renders the streamed reply', async ({ page }) => {
 	let captured: { body: unknown; authorization: string | undefined } | null = null;
 
@@ -125,10 +105,6 @@ test('opts into the agent example and renders tool activity', async ({ page }) =
 	});
 
 	await page.goto('/');
-
-	const toolList = page.locator('details summary');
-	await expect(toolList).toContainText('all registered tools');
-	await expect(toolList).toContainText('get_local_time');
 
 	await page.getByLabel('Use agent example (tool use)').check();
 	await page.getByPlaceholder('Write a message...').fill('What time is it?');

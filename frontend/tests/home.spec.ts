@@ -15,6 +15,7 @@ test('primary routes render their content', async ({ page }) => {
 		['/account', 'Account'],
 		['/browser', 'Browser Information'],
 		['/chat', 'Chat'],
+		['/tools', 'Tools'],
 		['/dev', 'Chat']
 	];
 

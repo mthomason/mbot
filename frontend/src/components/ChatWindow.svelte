@@ -2,8 +2,9 @@
 
 <script lang="ts">
 	import { onMount, afterUpdate } from "svelte";
+	import { resolve } from "$app/paths";
 	import MarkdownIt from "markdown-it";
-	import ChatClient, { type AgentToolInfo } from "../lib/ChatClient.ts";
+	import ChatClient from "../lib/ChatClient.ts";
 	import ChatStreamParser from "../lib/ChatStreamParser.ts";
 	import { createChatStore } from "../stores/chat.store.ts";
 	import { authentication } from "../stores/auth.store.ts";
@@ -11,8 +12,6 @@
 	let chatClient: ChatClient = new ChatClient();
 	let chatWindowElement: HTMLDivElement;
 	let agentEnabled: boolean = false;
-	let agentTools: AgentToolInfo[] = [];
-	let agentToolsError: string = "";
 	const markdownDecoder: InstanceType<typeof MarkdownIt> = new MarkdownIt();
 	const {
 		chat,
@@ -35,14 +34,6 @@
 			// Not a JSON error body; fall back to the raw text.
 		}
 		return text || `Chat request failed (${response.status})`;
-	}
-
-	async function loadAgentTools(): Promise<void> {
-		try {
-			agentTools = await chatClient.fetchAgentTools();
-		} catch {
-			agentToolsError = "The agent tool list is unavailable.";
-		}
 	}
 
 	/**
@@ -131,8 +122,6 @@
 		} catch (error) {
 			console.error(error);
 		}
-
-		void loadAgentTools();
 	});
 
 	/**
@@ -188,24 +177,10 @@
 		Use agent example (tool use)
 	</label>
 
-	{#if agentTools.length > 0}
-		<details class="mt-2 text-sm text-gray-600 dark:text-gray-300">
-			<summary class="cursor-pointer">
-				When enabled, the agent can use all registered tools
-				({agentTools.length}): {agentTools.map((tool) => tool.name).join(", ")}
-			</summary>
-			<ul class="mt-2 space-y-2">
-				{#each agentTools as tool (tool.name)}
-					<li>
-						<code class="bg-gray-200 text-gray-900 dark:bg-gray-700 dark:text-gray-100">{tool.name}</code>
-						— {tool.description.split("\n\n")[0]}
-					</li>
-				{/each}
-			</ul>
-		</details>
-	{:else if agentToolsError}
-		<p class="mt-2 text-xs text-gray-600 dark:text-gray-300">{agentToolsError}</p>
-	{/if}
+	<a class="mt-2 inline-block text-sm text-primary-500 hover:underline"
+	   href={resolve('/tools')}>
+		View the tools available to the agent
+	</a>
 </div>
 
 <div id="mbot-prompt" class="mt-4 flex items-center">

@@ -6,7 +6,7 @@
 	type NavItem = {
 		title: string;
 		content: string;
-		anchor: '/' | '/chat' | '/account' | '/browser' | '/about';
+		anchor: '/' | '/chat' | '/account' | '/browser' | '/tools' | '/about';
 	};
 
 	let items: NavItem[] = [
@@ -14,6 +14,7 @@
 		{ title: 'Chat', content: 'Chat', anchor: '/chat' },
 		{ title: 'Account', content: 'Account', anchor: '/account' },
 		{ title: 'Browser', content: 'Browser', anchor: '/browser' },
+		{ title: 'Tools', content: 'Tools', anchor: '/tools' },
 		{ title: 'About', content: 'About', anchor: '/about' },
 	];
 
