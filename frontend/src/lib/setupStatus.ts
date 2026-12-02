@@ -191,6 +191,47 @@ export function mapBackendStatus(
 	};
 }
 
+const CHECK_STATES: readonly CheckState[] = [
+	"missing",
+	"placeholder",
+	"set",
+	"default",
+	"invalid",
+	"ok",
+	"error"
+];
+
+/**
+ * @description
+ * Validate an unknown /setup/status body before the panel trusts it.
+ * @param {unknown} raw
+ * @returns {BackendSetupStatus | null}
+ */
+export function parseBackendStatus(
+	raw: unknown
+): BackendSetupStatus | null {
+	if (typeof raw !== "object" || raw === null) return null;
+	const body = raw as Record<string, unknown>;
+	if (typeof body.complete !== "boolean") return null;
+	if (typeof body.firebase_project_id !== "string") return null;
+	if (!Array.isArray(body.checks)) return null;
+
+	for (const check of body.checks) {
+		if (typeof check !== "object" || check === null) return null;
+		const item = check as Record<string, unknown>;
+		if (
+			typeof item.id !== "string" ||
+			typeof item.label !== "string" ||
+			typeof item.required !== "boolean" ||
+			!CHECK_STATES.includes(item.state as CheckState)
+		) {
+			return null;
+		}
+	}
+
+	return mapBackendStatus(body as unknown as RawBackendSetupStatus);
+}
+
 /**
  * @description
  * Fetch the backend setup status. Returns null when it is unreachable or
@@ -213,8 +254,8 @@ export async function fetchBackendStatus(
 		});
 		if (!response.ok) return null;
 
-		const body = await response.json() as RawBackendSetupStatus;
-		return mapBackendStatus(body);
+		const body: unknown = await response.json();
+		return parseBackendStatus(body);
 	} catch {
 		return null;
 	} finally {

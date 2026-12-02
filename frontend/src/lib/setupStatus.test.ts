@@ -4,7 +4,8 @@ import {
 	fetchBackendStatus,
 	frontendEnvTemplate,
 	isPublicConfigComplete,
-	mapBackendStatus
+	mapBackendStatus,
+	parseBackendStatus
 } from './setupStatus';
 
 afterEach(() => {
@@ -76,6 +77,54 @@ describe('frontendEnvTemplate', () => {
 	});
 });
 
+describe('parseBackendStatus', () => {
+	it('returns null for malformed responses', () => {
+		expect(parseBackendStatus(null)).toBeNull();
+		expect(
+			parseBackendStatus({
+				complete: 'no',
+				firebase_project_id: 'p',
+				checks: []
+			})
+		).toBeNull();
+		expect(
+			parseBackendStatus({
+				complete: false,
+				firebase_project_id: 'p',
+				checks: 'nope'
+			})
+		).toBeNull();
+	});
+
+	it('maps a valid response', () => {
+		expect(
+			parseBackendStatus({
+				complete: false,
+				firebase_project_id: 'p',
+				checks: [
+					{
+						id: 'openai_api_key',
+						label: 'OpenAI API key',
+						required: true,
+						state: 'missing'
+					}
+				]
+			})
+		).toEqual({
+			complete: false,
+			firebaseProjectId: 'p',
+			checks: [
+				{
+					id: 'openai_api_key',
+					label: 'OpenAI API key',
+					required: true,
+					state: 'missing'
+				}
+			]
+		});
+	});
+});
+
 describe('mapBackendStatus', () => {
 	it('maps snake_case backend fields to camelCase', () => {
 		const status = mapBackendStatus({
@@ -120,5 +169,30 @@ describe('fetchBackendStatus', () => {
 			firebaseProjectId: 'real-project',
 			checks: []
 		});
+	});
+
+	it('returns null for a non-JSON body', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn().mockResolvedValue(new Response('not json', { status: 200 }))
+		);
+		await expect(fetchBackendStatus()).resolves.toBeNull();
+	});
+
+	it('returns null for a well-formed JSON body with the wrong shape', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn().mockResolvedValue(
+				new Response(
+					JSON.stringify({
+						complete: false,
+						firebase_project_id: 'real-project',
+						checks: 'nope'
+					}),
+					{ status: 200 }
+				)
+			)
+		);
+		await expect(fetchBackendStatus()).resolves.toBeNull();
 	});
 });

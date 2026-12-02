@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import ChatClient from './ChatClient';
+import ChatClient, { BackendUnreachableError } from './ChatClient';
 
 describe('ChatClient', () => {
 	let fetchMock: ReturnType<typeof vi.fn>;
@@ -14,6 +14,16 @@ describe('ChatClient', () => {
 		vi.stubGlobal('fetch', fetchMock);
 		return fetchMock;
 	}
+
+	it('wraps a rejected fetch in BackendUnreachableError', async () => {
+		const fetch = useFetchMock();
+		fetch.mockRejectedValue(new TypeError('Failed to fetch'));
+		const client = new ChatClient();
+
+		await expect(client.postChatMessage('Hi')).rejects.toBeInstanceOf(
+			BackendUnreachableError
+		);
+	});
 
 	it('rejects an empty prompt without calling fetch', async () => {
 		const fetch = useFetchMock();
@@ -222,7 +232,7 @@ describe('ChatClient', () => {
 		);
 	});
 
-	it('propagates network errors', async () => {
+	it('wraps network errors in BackendUnreachableError', async () => {
 		const fetch = useFetchMock();
 		const error = new Error('network down');
 		fetch.mockRejectedValue(error);
@@ -230,6 +240,8 @@ describe('ChatClient', () => {
 		const client = new ChatClient();
 		client.userChatPrompt = 'Hello';
 
-		await expect(client.postChatMessage()).rejects.toThrow('network down');
+		await expect(client.postChatMessage()).rejects.toBeInstanceOf(
+			BackendUnreachableError
+		);
 	});
 });
