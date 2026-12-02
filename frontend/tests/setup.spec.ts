@@ -16,7 +16,7 @@ function incompleteStatus() {
 		checks: [
 			{
 				id: 'openai_api_key',
-				label: 'OpenAI API key',
+				label: 'Provider API key',
 				required: true,
 				state: 'missing'
 			},
@@ -43,7 +43,7 @@ function completeStatus() {
 		checks: [
 			{
 				id: 'openai_api_key',
-				label: 'OpenAI API key',
+				label: 'Provider API key',
 				required: true,
 				state: 'set'
 			},
@@ -104,8 +104,11 @@ test('shows next steps when setup is complete', async ({ page }) => {
 test('downloads a frontend env template in the dev test build', async ({ page }) => {
 	await mockStatus(page, incompleteStatus());
 	await page.goto('/setup');
+	await expect(page.getByTestId('check-openai_api_key')).toBeVisible();
 
-	await page.getByLabel('Frontend API key').fill('real-key');
+	const apiKey = page.getByLabel('Frontend API key');
+	await apiKey.fill('');
+	await apiKey.fill('real-key');
 	const downloadPromise = page.waitForEvent('download');
 	await page.getByTestId('download-frontend-env').click();
 	const download = await downloadPromise;

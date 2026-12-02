@@ -72,6 +72,7 @@ describe('env builders', () => {
 		expect(text).toContain('GOOGLE_PROJECT_ID_MBOT=my-project');
 		expect(text).toContain('AI_MODEL_CHAT_FAST=gpt-4o-mini');
 		expect(text).toContain('# OPENAI_BASE_URL_MBOT=');
+		expect(text).toContain('Any OpenAI-compatible provider works');
 	});
 
 	it('uses placeholders for blank required values', () => {
@@ -165,7 +166,7 @@ describe('parseBackendStatus', () => {
 				checks: [
 					{
 						id: 'openai_api_key',
-						label: 'OpenAI API key',
+						label: 'Provider API key',
 						required: true,
 						state: 'missing'
 					}
@@ -177,7 +178,7 @@ describe('parseBackendStatus', () => {
 			checks: [
 				{
 					id: 'openai_api_key',
-					label: 'OpenAI API key',
+					label: 'Provider API key',
 					required: true,
 					state: 'missing'
 				}
@@ -194,7 +195,7 @@ describe('mapBackendStatus', () => {
 			checks: [
 				{
 					id: 'openai_api_key',
-					label: 'OpenAI API key',
+					label: 'Provider API key',
 					required: true,
 					state: 'set'
 				}

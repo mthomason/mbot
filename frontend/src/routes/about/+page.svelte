@@ -8,7 +8,7 @@
 		<div>
 			<h3 class="h3">Overview</h3>
 			<p>
-				<strong>mbot</strong> is an open-source starter project for building AI-powered chatbot applications. Combining a modern tech stack of <strong>Svelte</strong> for the frontend and <strong>FastAPI</strong> for the backend, it provides Firebase authentication and integrates seamlessly with OpenAI APIs.
+				<strong>mbot</strong> is an open-source starter project for building AI-powered chatbot applications. Combining a modern tech stack of <strong>Svelte</strong> for the frontend and <strong>FastAPI</strong> for the backend, it provides Firebase authentication and works with any OpenAI-compatible Chat Completions service — including OpenAI, DeepSeek, Google Gemini, and 100+ others.
 			</p>
 			<p>
 				This project is designed for:
@@ -16,14 +16,15 @@
 			<ul class="list-disc list-inside mt-2">
 				<li><strong>AI startup enthusiasts</strong> building chat applications.</li>
 				<li><strong>Developers</strong> exploring Svelte and FastAPI.</li>
-				<li><strong>Hobbyists</strong> experimenting with OpenAI's GPT models.</li>
+				<li><strong>Hobbyists</strong> experimenting with OpenAI-compatible chat models.</li>
 			</ul>
 		</div>
 		<div>
 			<h3 class="h3">Features</h3>
 			<ul class="list-disc list-inside mt-2">
 				<li>Modern Frontend: Built with SvelteKit for reactive UI.</li>
-				<li>FastAPI Backend: Async API integration with OpenAI.</li>
+				<li>FastAPI Backend: Async API integration with OpenAI-compatible services.</li>
+				<li>Provider-Flexible: Change the base URL, key, and model to switch providers.</li>
 				<li>Secure Authentication: Firebase for user authentication.</li>
 				<li>Boilerplate for AI Apps: A great foundation for interactive AI chat solutions.</li>
 			</ul>

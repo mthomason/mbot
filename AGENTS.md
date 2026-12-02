@@ -30,6 +30,12 @@ reports missing values through `GET /setup/status`:
 - `frontend/.env` (copy from `frontend/.env.example`): the `VITE_FIREBASE_*`
   values from the Firebase project.
 
+`OPENAI_API_KEY_MBOT` is the key for the model provider, not necessarily
+OpenAI. Any OpenAI-compatible Chat Completions service works (OpenAI, DeepSeek,
+Google Gemini, and many others). Leave `OPENAI_BASE_URL_MBOT` empty for OpenAI;
+for another provider, set its OpenAI-compatible base URL and
+`AI_MODEL_CHAT_FAST` to one of its model IDs.
+
 The root `.env` is loaded by the VS Code launch configuration, or by
 `uvicorn --env-file ../.env` from a shell. The app itself reads only process
 environment variables and does not call `load_dotenv`. Values copied straight
@@ -113,6 +119,10 @@ a backend startup smoke test). Run the same commands before opening a PR.
 - `POST /chat` returns **503** with "Backend setup is incomplete. Open /setup
   for instructions." when the provider key or Firebase project id is missing.
   Auth is checked first, so a request without a bearer token is still 401.
+- Both chat paths use Chat Completions (the agent uses
+  `OpenAIChatCompletionsModel`), so provider selection is only the base URL,
+  key, and model. Do not introduce OpenAI-only endpoints or assume token-sized
+  streaming; some providers send larger text chunks.
 - The frontend guards Firebase initialization behind the public config check:
   when any required `VITE_FIREBASE_*` value is missing or a placeholder, the
   layout renders `SetupPanel` instead of the app shell.
@@ -267,5 +277,7 @@ a backend startup smoke test). Run the same commands before opening a PR.
 - Add real network calls or credentials to tests.
 - Bypass backend authentication or validation in an endpoint or test.
 - Return secret values, lengths, or prefixes from `/setup/status`.
+- Hard-code OpenAI-only endpoints or assume OpenAI-specific streaming behavior
+  in the chat path; use the configured provider's key, base URL, and model.
 - Read or delete conversations without the `user_id` scope in SQL.
 - Edit generated files (`docs/index.md`, `.svelte-kit/`, build output) by hand.

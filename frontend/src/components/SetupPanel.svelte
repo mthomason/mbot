@@ -295,21 +295,57 @@
 		</section>
 
 		<section class="card space-y-3 p-6">
-			<h2 class="h2">OpenAI</h2>
+			<h2 class="h2">Model provider (OpenAI-compatible)</h2>
+			<p class="text-sm">
+				Any service with an OpenAI-compatible Chat Completions API works —
+				OpenAI, DeepSeek, Google Gemini, and 100+ others. Only the key, base
+				URL, and model change.
+			</p>
 			<ol class="list-decimal space-y-2 pl-5 text-sm">
 				<li>
-					Create a key at
+					Create a key with your provider — for example
 					<a
 						href="https://platform.openai.com/api-keys"
 						target="_blank"
 						rel="noreferrer"
-						class="underline">platform.openai.com/api-keys</a
+						class="underline">OpenAI</a
+					>,
+					<a
+						href="https://platform.deepseek.com/api_keys"
+						target="_blank"
+						rel="noreferrer"
+						class="underline">DeepSeek</a
+					>, or
+					<a
+						href="https://aistudio.google.com/apikey"
+						target="_blank"
+						rel="noreferrer"
+						class="underline">Google AI Studio</a
 					>.
 				</li>
-				<li>Put it in the repository-root <code class="font-bold">.env</code>.</li>
+				<li>
+					Put it in the repository-root <code class="font-bold">.env</code> as
+					<code class="font-bold">OPENAI_API_KEY_MBOT</code>.
+				</li>
+				<li>
+					For a non-OpenAI provider, also set
+					<code class="font-bold">OPENAI_BASE_URL_MBOT</code> and
+					<code class="font-bold">AI_MODEL_CHAT_FAST</code>.
+				</li>
 				<li>Usage may incur costs.</li>
 			</ol>
 			<pre class="overflow-x-auto rounded-lg bg-surface-200 p-4 text-sm dark:bg-surface-800"><code>{rootEnvTemplate}</code></pre>
+			<pre class="overflow-x-auto rounded-lg bg-surface-200 p-4 text-sm dark:bg-surface-800"><code># DeepSeek example
+OPENAI_BASE_URL_MBOT=https://api.deepseek.com/v1
+AI_MODEL_CHAT_FAST=deepseek-chat
+
+# Google Gemini example
+OPENAI_BASE_URL_MBOT=https://generativelanguage.googleapis.com/v1beta/openai/
+AI_MODEL_CHAT_FAST=gemini-2.0-flash</code></pre>
+			<p class="text-sm">
+				OpenAI typically streams token-sized deltas; some providers send
+				larger chunks. The UI handles both.
+			</p>
 		</section>
 
 		{#if envFormsVisible}
@@ -323,7 +359,7 @@
 				<div class="grid gap-6 md:grid-cols-2">
 					<div class="space-y-2">
 						<h3 class="h3">Root .env</h3>
-						<label class="block text-sm" for="root-openai-key">OpenAI API key</label>
+						<label class="block text-sm" for="root-openai-key">Provider API key</label>
 						<input
 							id="root-openai-key"
 							type="password"
@@ -343,7 +379,7 @@
 							placeholder="gpt-4o-mini"
 							bind:value={rootValues.model}
 						/>
-						<label class="block text-sm" for="root-base-url">OpenAI base URL</label>
+						<label class="block text-sm" for="root-base-url">Provider base URL (optional)</label>
 						<input
 							id="root-base-url"
 							class={inputClass}
