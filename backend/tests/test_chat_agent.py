@@ -345,6 +345,37 @@ def test_agent_chat_endpoint_runs_the_tool_without_a_live_model(
 	model.assert_complete()
 
 
+def test_agent_transcript_is_saved_when_the_stream_closes_early(store, monkeypatch):
+	conversation = store.create_conversation("user-a", "Interrupted")
+
+	async def fake_stream_agent_events(*, agent, messages):
+		yield AgentToolStarted(tool_name="get_local_time", call_id="call-1")
+		yield AgentToolFinished(tool_name="get_local_time", call_id="call-1")
+		yield AgentTextDelta(text="Never delivered")
+
+	monkeypatch.setattr(chat, "build_chat_agent", lambda **kwargs: object())
+	monkeypatch.setattr(chat, "stream_agent_events", fake_stream_agent_events)
+
+	async def consume_one_event_and_close():
+		stream = chat.stream_agent_ndjson(
+			messages=[{"role": "user", "content": "What time is it?"}],
+			user_id="user-a",
+			conversation_id=conversation.id,
+			store=store,
+		)
+		await stream.__anext__()  # tool_start
+		await stream.aclose()
+
+	asyncio.run(consume_one_event_and_close())
+
+	# The client walked away after tool_start, but the tool activity still made
+	# it into the saved transcript.
+	messages = store.list_messages("user-a", conversation.id)
+	assert [message.role for message in messages] == ["tool"]
+	assert messages[0].tool_name == "get_local_time"
+	assert messages[0].tool_status == "done"
+
+
 def test_agent_chat_reports_failures_in_band(authed_client, monkeypatch):
 	async def failing_stream_agent_events(*, agent, messages):
 		raise RuntimeError("provider unavailable")

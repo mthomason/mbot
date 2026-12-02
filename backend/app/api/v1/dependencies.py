@@ -16,11 +16,14 @@ if GOOGLE_PROJECT_ID == "":
 	raise Exception("Google Project ID not found in environment variables")
 
 
-async def get_current_user_id(request: Request) -> str:
+def get_current_user_id(request: Request) -> str:
 	"""Return the Firebase uid from a verified bearer token.
 
-	A missing, malformed, or expired token is always a 401. The endpoint remains
-	the security boundary; frontend gating is only a UX convenience.
+	This is intentionally synchronous: Firebase certificate verification uses
+	blocking HTTP, so FastAPI should run it in its thread pool rather than on the
+	event loop. A missing, malformed, or expired token is always a 401. The
+	endpoint remains the security boundary; frontend gating is only a UX
+	convenience.
 	"""
 	auth_token: str | None = request.headers.get('Authorization')
 	if not auth_token:

@@ -268,6 +268,9 @@ button removes the conversation and its messages.
 - **Context**: the last 20 conversational messages are sent to the model. Tool
   activity is stored for replay but is not sent to the model.
 - **Replay**: tool calls appear in saved transcripts with their finished state.
+- **Resilience**: turns on the same conversation are serialized, client
+  disconnects still persist partial answers and tool activity, and provider
+  failures are reported in-band as an `error` stream record.
 - **Links**: the selected chat is reflected as `?conversation=<id>` on `/chat`,
   so refresh and pasted links reopen the same conversation.
 

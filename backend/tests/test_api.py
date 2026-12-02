@@ -165,6 +165,47 @@ def test_chat_rejects_another_users_conversation(
 	assert response.status_code == 404
 
 
+def test_chat_reports_provider_failure_in_band(authed_client, monkeypatch):
+	async def failing_response(messages):
+		raise RuntimeError("provider unavailable")
+
+	monkeypatch.setattr(chat, "get_chat_response_async", failing_response)
+
+	response = authed_client.post("/chat", json={"message": "Hello"})
+
+	assert response.status_code == 200
+	events = _events(response)
+	assert events[-1]["event"] == "error"
+	assert events[-1]["is_end"] is True
+	assert events[-1]["conversation_id"]
+	assert "provider unavailable" in events[-1]["content"]
+
+
+def test_chat_persists_partial_answer_when_the_provider_fails(
+	authed_client, monkeypatch
+):
+	async def partial_response(messages):
+		async def generate():
+			yield _chunk("Partial")
+			raise RuntimeError("provider unavailable")
+
+		return generate()
+
+	monkeypatch.setattr(chat, "get_chat_response_async", partial_response)
+
+	response = authed_client.post("/chat", json={"message": "Hello"})
+	events = _events(response)
+	conversation_id = events[0]["conversation_id"]
+	assert events[-1]["event"] == "error"
+
+	detail = authed_client.get(f"/chat/conversations/{conversation_id}")
+
+	assert detail.status_code == 200
+	messages = detail.json()["messages"]
+	assert [message["role"] for message in messages] == ["user", "assistant"]
+	assert messages[1]["content"] == "Partial"
+
+
 def test_openai_request_uses_configured_model(monkeypatch):
 	captured = {}
 	messages = [{"role": "user", "content": "hi"}]

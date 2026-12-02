@@ -1,3 +1,4 @@
+import sqlite3
 import time
 
 import pytest
@@ -24,7 +25,7 @@ def test_list_conversations_is_scoped_and_newest_first(store):
 	time.sleep(0.01)
 	second = store.create_conversation("user-a", "Second")
 	time.sleep(0.01)
-	store.add_message(first.id, "user", "bump")
+	store.add_message("user-a", first.id, "user", "bump")
 
 	summaries = store.list_conversations("user-a")
 
@@ -34,8 +35,9 @@ def test_list_conversations_is_scoped_and_newest_first(store):
 
 def test_list_conversations_counts_conversational_messages(store):
 	conversation = store.create_conversation("user-a", "Chat")
-	store.add_message(conversation.id, "user", "Hello")
+	store.add_message("user-a", conversation.id, "user", "Hello")
 	store.add_transcript_entries(
+		"user-a",
 		conversation.id,
 		[
 			TranscriptEntry(role="tool", tool_name="get_local_time"),
@@ -50,7 +52,7 @@ def test_list_conversations_counts_conversational_messages(store):
 
 def test_delete_conversation_is_scoped_and_cascades(store):
 	conversation = store.create_conversation("user-a", "Delete me")
-	store.add_message(conversation.id, "user", "Hello")
+	store.add_message("user-a", conversation.id, "user", "Hello")
 
 	assert store.delete_conversation("user-b", conversation.id) is False
 	assert store.get_conversation("user-a", conversation.id) is not None
@@ -58,6 +60,18 @@ def test_delete_conversation_is_scoped_and_cascades(store):
 	assert store.delete_conversation("user-a", conversation.id) is True
 	assert store.get_conversation("user-a", conversation.id) is None
 	assert store.list_messages("user-a", conversation.id) is None
+
+	# list_messages returns None because the conversation row is gone, so query
+	# the messages table directly to verify the cascade actually ran.
+	connection = sqlite3.connect(store.db_path)
+	try:
+		remaining = connection.execute(
+			"SELECT COUNT(*) FROM messages WHERE conversation_id = ?",
+			(conversation.id,),
+		).fetchone()[0]
+	finally:
+		connection.close()
+	assert remaining == 0
 
 
 def test_history_excludes_tool_rows_and_is_capped(store):
@@ -67,9 +81,9 @@ def test_history_excludes_tool_rows_and_is_capped(store):
 		for index in range(30)
 	]
 	entries.insert(25, TranscriptEntry(role="tool", tool_name="get_local_time"))
-	store.add_transcript_entries(conversation.id, entries)
+	store.add_transcript_entries("user-a", conversation.id, entries)
 
-	history = store.history_for_model(conversation.id, 20)
+	history = store.history_for_model("user-a", conversation.id, 20)
 
 	assert len(history) == 20
 	assert all(turn["role"] in ("user", "assistant") for turn in history)
@@ -78,15 +92,29 @@ def test_history_excludes_tool_rows_and_is_capped(store):
 
 def test_list_messages_rejects_another_user(store):
 	conversation = store.create_conversation("user-a", "Private")
-	store.add_message(conversation.id, "user", "Secret")
+	store.add_message("user-a", conversation.id, "user", "Secret")
 
 	assert store.list_messages("user-b", conversation.id) is None
 	assert store.list_messages("user-a", conversation.id)[0].content == "Secret"
 
 
+def test_transcript_access_is_scoped_to_the_owner(store):
+	conversation = store.create_conversation("user-a", "Private")
+	store.add_message("user-a", conversation.id, "user", "Hello")
+
+	with pytest.raises(ValueError, match="Unknown conversation"):
+		store.add_message("user-b", conversation.id, "user", "Intruder")
+
+	assert store.history_for_model("user-b", conversation.id, 10) == []
+	assert store.history_for_model("user-a", conversation.id, 10) == [
+		{"role": "user", "content": "Hello"}
+	]
+
+
 def test_transcript_entries_keep_order_and_tool_metadata(store):
 	conversation = store.create_conversation("user-a", "Tools")
 	store.add_transcript_entries(
+		"user-a",
 		conversation.id,
 		[
 			TranscriptEntry(role="user", content="What time is it?"),
@@ -111,7 +139,7 @@ def test_transcript_entries_keep_order_and_tool_metadata(store):
 
 def test_add_transcript_entries_rejects_an_unknown_conversation(store):
 	with pytest.raises(ValueError, match="Unknown conversation"):
-		store.add_message("missing", "user", "Hello")
+		store.add_message("user-a", "missing", "user", "Hello")
 
 
 def test_mark_open_tools_done_closes_running_tools():

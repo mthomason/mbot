@@ -222,13 +222,20 @@ class ConversationStore:
 			)
 			return cursor.rowcount > 0
 
-	def add_message(self, conversation_id: str, role: Role, content: str) -> Message:
+	def add_message(
+		self, user_id: str, conversation_id: str, role: Role, content: str
+	) -> Message:
 		return self.add_transcript_entries(
-			conversation_id, [TranscriptEntry(role=role, content=content)]
+			user_id,
+			conversation_id,
+			[TranscriptEntry(role=role, content=content)],
 		)[0]
 
 	def add_transcript_entries(
-		self, conversation_id: str, entries: list[TranscriptEntry]
+		self,
+		user_id: str,
+		conversation_id: str,
+		entries: list[TranscriptEntry],
 	) -> list[Message]:
 		"""Insert transcript rows in order and bump the conversation timestamp."""
 		if not entries:
@@ -238,7 +245,8 @@ class ConversationStore:
 		created: list[Message] = []
 		with self._connect() as connection:
 			exists = connection.execute(
-				"SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)
+				"SELECT 1 FROM conversations WHERE id = ? AND user_id = ?",
+				(conversation_id, user_id),
 			).fetchone()
 			if exists is None:
 				raise ValueError(f"Unknown conversation: {conversation_id}")
@@ -316,10 +324,11 @@ class ConversationStore:
 		return [_message_from_row(row) for row in rows]
 
 	def history_for_model(
-		self, conversation_id: str, limit: int
+		self, user_id: str, conversation_id: str, limit: int
 	) -> list[dict[str, str]]:
 		"""Return the most recent conversational turns in chronological order.
 
+		The join scopes the read to the owner as well as the conversation.
 		Tool rows are UI activity, not model input, so they are excluded.
 		"""
 		with self._connect() as connection:
@@ -327,15 +336,17 @@ class ConversationStore:
 				"""
 				SELECT role, content
 				FROM (
-					SELECT id, role, content
-					FROM messages
-					WHERE conversation_id = ? AND role IN ('user', 'assistant')
-					ORDER BY id DESC
+					SELECT m.id, m.role, m.content
+					FROM messages m
+					JOIN conversations c ON c.id = m.conversation_id
+					WHERE m.conversation_id = ? AND c.user_id = ?
+						AND m.role IN ('user', 'assistant')
+					ORDER BY m.id DESC
 					LIMIT ?
 				)
 				ORDER BY id
 				""",
-				(conversation_id, limit),
+				(conversation_id, user_id, limit),
 			).fetchall()
 
 		return [{"role": row["role"], "content": row["content"]} for row in rows]

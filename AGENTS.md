@@ -116,6 +116,13 @@ a backend startup smoke test). Run the same commands before opening a PR.
   `appconfig.database_settings.sqlite.path` in `config.json` (relative to the
   config file) and can be overridden with `MBOT_SQLITE_PATH`. The database and
   its WAL files are gitignored.
+- Each turn holds an in-process `asyncio.Lock` keyed by conversation id, so two
+  tabs cannot interleave history and replies. A multi-worker deployment needs a
+  shared lock or database-level turn sequencing.
+- Transcript writes are shielded from client cancellation: navigating away
+  mid-stream still persists the accumulated tool/assistant rows. Provider
+  failures after streaming starts are yielded as an in-band `error` record, not
+  raised as `HTTPException`.
 - Saved-conversation endpoints live in `conversations.py`. Every query is
   scoped by the verified Firebase uid; a conversation owned by someone else
   returns 404 rather than revealing that it exists.

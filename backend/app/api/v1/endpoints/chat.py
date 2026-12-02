@@ -9,7 +9,8 @@ from fastapi import APIRouter, HTTPException, status
 from fastapi.params import Depends
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from typing import AsyncGenerator, Literal, Generator, Annotated
+from starlette.background import BackgroundTask
+from typing import AsyncGenerator, Literal, Generator, Annotated, Callable
 from openai.types.chat import ChatCompletionChunk
 from app.agents.chat_agent import (
 	AgentTextDelta,
@@ -140,6 +141,64 @@ def _find_open_tool_index(
 	return None
 
 
+# Serialize turns on one conversation within this process. A multi-worker
+# deployment needs a shared lock or database-level turn sequencing.
+_conversation_locks: dict[str, asyncio.Lock] = {}
+
+
+def _conversation_lock(conversation_id: str) -> asyncio.Lock:
+	return _conversation_locks.setdefault(conversation_id, asyncio.Lock())
+
+
+def _log_save_failure(
+	conversation_id: str,
+) -> Callable[[asyncio.Task], None]:
+	"""Build a done-callback for a shielded save that outlived the response."""
+
+	def log_failure(task: asyncio.Task) -> None:
+		try:
+			task.result()
+		except asyncio.CancelledError:
+			pass
+		except Exception:
+			logger.exception(
+				"Failed to save transcript for conversation %s", conversation_id
+			)
+
+	return log_failure
+
+
+async def _save_entries(
+	store: ConversationStore,
+	user_id: str,
+	conversation_id: str,
+	entries: list[TranscriptEntry],
+) -> None:
+	"""Persist transcript rows, keeping the write alive across cancellation.
+
+	Client disconnects surface as ``CancelledError``/``GeneratorExit`` while the
+	async generator is suspended. Shielding the executor task lets the rows
+	finish writing even though the response is going away.
+	"""
+	if not entries:
+		return
+
+	task = asyncio.create_task(
+		asyncio.to_thread(
+			store.add_transcript_entries, user_id, conversation_id, entries
+		)
+	)
+	try:
+		await asyncio.shield(task)
+	except asyncio.CancelledError:
+		task.add_done_callback(_log_save_failure(conversation_id))
+		raise
+	except Exception:
+		logger.exception(
+			"Failed to save transcript for conversation %s", conversation_id
+		)
+
+
 async def stream_agent_ndjson(
 	messages: list[dict[str, str]],
 	user_id: str,
@@ -171,15 +230,7 @@ async def stream_agent_ndjson(
 		if not entries:
 			return
 
-		try:
-			await asyncio.to_thread(
-				store.add_transcript_entries, conversation_id, entries
-			)
-		except Exception:
-			logger.exception(
-				"Failed to save agent transcript for conversation %s",
-				conversation_id,
-			)
+		await _save_entries(store, user_id, conversation_id, entries)
 
 	try:
 		agent = build_chat_agent(
@@ -255,6 +306,10 @@ async def stream_agent_ndjson(
 			event="error",
 			is_end=True,
 		).model_dump_json() + "\n"
+	finally:
+		# A client disconnect skips the normal and error saves above; persist
+		# whatever was accumulated before the generator is torn down.
+		await save_transcript()
 
 
 @router.get("/chat/agent/tools", response_model=list[AgentToolInfoResponse])
@@ -283,27 +338,57 @@ async def chat_endpoint_async(
 		raise HTTPException(status_code=400, detail="Message too long")
 
 	# Resolve ownership before the response starts streaming: once the body is
-	# in flight, FastAPI can no longer return a proper 404.
+	# in flight, FastAPI can no longer return a proper 404. Hold a per-
+	# conversation lock for the whole turn so two tabs cannot interleave
+	# history and replies.
 	if chat_message.conversation_id is not None:
-		conversation = await asyncio.to_thread(
-			store.get_conversation, user_id, chat_message.conversation_id
-		)
-		if conversation is None:
-			raise HTTPException(status_code=404, detail="Conversation not found")
+		conversation_id = chat_message.conversation_id
+		lock = _conversation_lock(conversation_id)
+		await lock.acquire()
+		try:
+			conversation = await asyncio.to_thread(
+				store.get_conversation, user_id, conversation_id
+			)
+			if conversation is None:
+				raise HTTPException(status_code=404, detail="Conversation not found")
+		except Exception:
+			lock.release()
+			raise
 	else:
 		conversation = await asyncio.to_thread(
 			store.create_conversation, user_id, make_title(chat_message.message)
 		)
+		conversation_id = conversation.id
+		lock = _conversation_lock(conversation_id)
+		await lock.acquire()
 
-	conversation_id: str = conversation.id
+	lock_released: bool = False
 
-	# Read history before inserting the new prompt so it appears exactly once.
-	history: list[dict[str, str]] = await asyncio.to_thread(
-		store.history_for_model, conversation_id, MAX_HISTORY_MESSAGES
-	)
-	await asyncio.to_thread(
-		store.add_message, conversation_id, "user", chat_message.message
-	)
+	def release_lock() -> None:
+		nonlocal lock_released
+		if not lock_released:
+			lock_released = True
+			lock.release()
+
+	try:
+		# Read history before inserting the new prompt so it appears once.
+		history: list[dict[str, str]] = await asyncio.to_thread(
+			store.history_for_model, user_id, conversation_id, MAX_HISTORY_MESSAGES
+		)
+		try:
+			await asyncio.to_thread(
+				store.add_message,
+				user_id,
+				conversation_id,
+				"user",
+				chat_message.message,
+			)
+		except ValueError:
+			# The conversation was deleted after the ownership check.
+			raise HTTPException(status_code=404, detail="Conversation not found")
+	except Exception:
+		release_lock()
+		raise
 
 	prompt_messages: list[dict[str, str]] = (
 		[SYSTEM_MESSAGE]
@@ -316,71 +401,91 @@ async def chat_endpoint_async(
 	]
 
 	async def event_stream_json_async() -> AsyncGenerator[str, None]:
-		if chat_message.agent:
-			async for line in stream_agent_ndjson(
-				messages=agent_messages,
-				user_id=user_id,
-				conversation_id=conversation_id,
-				store=store,
-			):
-				yield line
-			return
-
-		assistant_text: str = ""
 		try:
-			response: openai.AsyncStream[ChatCompletionChunk] | None = (
-				await get_chat_response_async(prompt_messages)
-			)
-			is_end: bool = False
-			if response is None:
-				raise HTTPException(
-					status_code=500, detail="Failed to get OpenAI response"
+			if chat_message.agent:
+				async for line in stream_agent_ndjson(
+					messages=agent_messages,
+					user_id=user_id,
+					conversation_id=conversation_id,
+					store=store,
+				):
+					yield line
+				return
+
+			assistant_text: str = ""
+			try:
+				response: openai.AsyncStream[ChatCompletionChunk] | None = (
+					await get_chat_response_async(prompt_messages)
 				)
-			async for chunk in response:
-				is_end = chunk.choices[0].finish_reason == "stop"
-				content: str | None = chunk.choices[0].delta.content
-				if not content:
-					content = ""
-				assistant_text += content
+				if response is None:
+					yield ChatResponse(
+						user_id=user_id,
+						conversation_id=conversation_id,
+						content="Failed to get a response from the model.",
+						event="error",
+						is_end=True,
+					).model_dump_json() + "\n"
+					return
+
+				is_end: bool = False
+				async for chunk in response:
+					is_end = chunk.choices[0].finish_reason == "stop"
+					content: str | None = chunk.choices[0].delta.content
+					if not content:
+						content = ""
+					assistant_text += content
+					yield ChatResponse(
+						user_id=user_id,
+						conversation_id=conversation_id,
+						content=content,
+						is_end=is_end,
+					).model_dump_json() + "\n"
+
+			except openai.RateLimitError as e:
+				for error_msg in handle_openai_status_error(e, user_id, conversation_id):
+					yield str(error_msg)
+
+			except openai.AuthenticationError as e:
+				for error_msg in handle_openai_status_error(e, user_id, conversation_id):
+					yield str(error_msg)
+
+			except openai.APIStatusError as e:
+				for error_msg in handle_openai_status_error(e, user_id, conversation_id):
+					yield str(error_msg)
+
+			except openai.APIError as e:
+				logger.exception("Chat request failed for user %s", user_id)
 				yield ChatResponse(
 					user_id=user_id,
 					conversation_id=conversation_id,
-					content=content,
-					is_end=is_end,
+					content=str(e.message),
+					event="error",
+					is_end=True,
 				).model_dump_json() + "\n"
 
-		except openai.RateLimitError as e:
-			for error_msg in handle_openai_status_error(e, user_id, conversation_id):
-				yield str(error_msg)
+			except Exception as e:
+				logger.exception("Chat request failed for user %s", user_id)
+				yield ChatResponse(
+					user_id=user_id,
+					conversation_id=conversation_id,
+					content=str(e),
+					event="error",
+					is_end=True,
+				).model_dump_json() + "\n"
 
-		except openai.AuthenticationError as e:
-			for error_msg in handle_openai_status_error(e, user_id, conversation_id):
-				yield str(error_msg)
-
-		except openai.APIStatusError as e:
-			for error_msg in handle_openai_status_error(e, user_id, conversation_id):
-				yield str(error_msg)
-
-		except openai.APIError as e:
-			raise HTTPException(status_code=500, detail=str(e.message))
-
-		except Exception as e:
-			raise HTTPException(status_code=400, detail=str(e))
-
-		finally:
-			if assistant_text:
-				try:
-					await asyncio.to_thread(
-						store.add_transcript_entries,
+			finally:
+				if assistant_text:
+					await _save_entries(
+						store,
+						user_id,
 						conversation_id,
 						[TranscriptEntry(role="assistant", content=assistant_text)],
 					)
-				except Exception:
-					logger.exception(
-						"Failed to save assistant message for conversation %s",
-						conversation_id,
-					)
+		finally:
+			release_lock()
 
 	return StreamingResponse(
-		event_stream_json_async(), media_type="application/x-ndjson"
+		event_stream_json_async(),
+		media_type="application/x-ndjson",
+		background=BackgroundTask(release_lock),
 	)
