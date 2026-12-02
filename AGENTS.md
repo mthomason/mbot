@@ -1,0 +1,162 @@
+# AGENTS.md
+
+Guidance for AI coding agents working in this repository. `README.md` is the
+human-facing overview; this file focuses on how to navigate, change, and verify
+the code.
+
+## Project at a glance
+
+**mbot** is a starter chatbot with a SvelteKit frontend and a FastAPI backend.
+Chat requests are authenticated with Firebase ID tokens. The default chat path
+uses provider-compatible Chat Completions; an opt-in agent example
+(`"agent": true`) uses the OpenAI Agents SDK with tool calling.
+
+| Area | Stack |
+| --- | --- |
+| `frontend/` | SvelteKit, Svelte 5 (legacy component syntax), TypeScript, Tailwind CSS, Skeleton, Firebase Auth, Vite, Vitest, Playwright |
+| `backend/` | Python 3.13, FastAPI, Pydantic, OpenAI Python SDK, OpenAI Agents SDK, pytest |
+| `docs/` | Jekyll site. `docs/index.md` is generated from `README.md` |
+| `scripts/` | `build_docs_site.sh` regenerates the docs home page |
+
+## Setup and environment
+
+The backend validates required variables **at import time**:
+
+- Root `.env` (copy from `.env.example`): `OPENAI_API_KEY_MBOT`,
+  `GOOGLE_PROJECT_ID_MBOT`, optional `OPENAI_BASE_URL_MBOT`, and
+  `AI_MODEL_CHAT_FAST`.
+- `frontend/.env` (copy from `frontend/.env.example`): the `VITE_FIREBASE_*`
+  values from the Firebase project.
+
+The root `.env` is loaded by the VS Code launch configuration. When starting
+the backend from a plain shell, export the variables (or load the file
+yourself); the app does not call `load_dotenv`.
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+
+cd frontend && npm install
+```
+
+CI uses Node.js 26 and Python 3.13.
+
+## Commands
+
+Backend — run from `backend/` (the config path is relative):
+
+```bash
+python -m uvicorn main:fastapi_app --reload   # http://localhost:8000
+python -m pytest -q
+```
+
+Frontend — run from `frontend/`:
+
+```bash
+npm run dev        # http://localhost:5173
+npm run lint       # ESLint
+npm run check      # svelte-check and TypeScript
+npm run test:unit  # Vitest
+npm run build      # production build
+npm test           # Playwright; builds and serves on http://127.0.0.1:4173
+```
+
+Docs:
+
+```bash
+bash scripts/build_docs_site.sh
+cd docs && bundle exec jekyll build
+```
+
+`.github/workflows/ci.yml` runs all of these checks (plus dependency audits and
+a backend startup smoke test). Run the same commands before opening a PR.
+
+## Where to make changes
+
+| Change | Start here |
+| --- | --- |
+| Add a page or route | `frontend/src/routes/<name>/+page.svelte`; add it to `frontend/src/components/LeftNavBar.svelte` |
+| Change chat rendering | `frontend/src/components/ChatWindow.svelte` |
+| Change chat state transitions | `frontend/src/lib/ChatState.ts` |
+| Change the NDJSON protocol | `backend/app/api/v1/endpoints/chat.py`, `frontend/src/lib/ChatStreamParser.ts` |
+| Change how chat requests are sent | `frontend/src/lib/ChatClient.ts` |
+| Add or change an API endpoint | `backend/app/api/v1/endpoints/`; routers are included in `backend/main.py` |
+| Add an agent tool | `backend/app/agents/tools/`; register it in `CHAT_AGENT_TOOLS` in `backend/app/agents/chat_agent.py` |
+| Change auth behavior | `frontend/src/stores/auth.store.ts`, `frontend/src/components/Login.svelte`, `backend/mserv/utilities/firebase_token_verifier.py` |
+| Change server config/CORS | `backend/config.json`, `backend/mserv/mbot_config.py` |
+
+## Architecture notes
+
+### Backend
+
+- `backend/main.py` builds the FastAPI app through the `MbotDelegate`
+  singleton, loads `config.json`, adds CORS, and includes the chat router.
+- `POST /chat` requires `Authorization: Bearer <firebase-id-token>`. Missing or
+  invalid tokens return **401**; never weaken this to make a frontend flow
+  easier.
+- The chat endpoint streams newline-delimited JSON (NDJSON) records. Agent
+  events are translated into `tool_start` / `tool_end` records; see
+  `backend/app/agents/README.md` for the full record table and the steps to add
+  a tool.
+- `backend/app/agents/` owns everything SDK-specific. Keep FastAPI concerns in
+  the endpoint and provider-neutral events in the agent module.
+- `backend/mserv/` contains configuration and the Firebase token verifier.
+- `config.json` has a relative path, so run uvicorn and pytest from `backend/`.
+
+### Frontend
+
+- Routes live in `frontend/src/routes/` (SvelteKit file-based routing).
+  Components live in `frontend/src/components/`, reusable logic and types in
+  `frontend/src/lib/`, and Svelte stores in `frontend/src/stores/`.
+- Keep the chat layers separate: `ChatStreamParser` parses NDJSON, `ChatState`
+  applies pure state transitions, `chat.store.ts` wraps them for Svelte, and
+  `ChatWindow` only renders.
+- Chat state is created per component (`createChatStore`), so navigating away
+  clears the conversation. Preserve that behavior unless the task says
+  otherwise.
+- Components use Svelte 5 in **legacy mode** (`let`, `$:` reactive statements,
+  `$store` auto-subscriptions, `onMount`/`afterUpdate`). Match the surrounding
+  file rather than migrating to runes.
+- Use Tailwind utility classes with `dark:` variants. Use `resolve()` from
+  `$app/paths` for internal links.
+- `ChatClient` targets `http://localhost:8000`. There is no API base-URL
+  environment variable; Playwright mocks these requests.
+- Frontend auth gating is UX only. The backend must remain the security
+  boundary.
+
+## Testing conventions
+
+- Unit-test pure logic with Vitest (`frontend/src/**/*.test.ts`). Playwright
+  specs live in `frontend/tests/` and cover user-visible flows.
+- Playwright has no live backend. Mock `http://localhost:8000` with
+  `page.route` and add the CORS headers the browser expects.
+- Playwright cannot complete the Google sign-in popup. A spec that needs an
+  authenticated session must use whatever test-only auth seam the app provides;
+  never commit real Firebase credentials.
+- Backend tests must not call a real model or provider. `backend/tests/conftest.py`
+  sets dummy environment variables before importing the app and provides
+  `client` and `authed_client` fixtures; use `monkeypatch` and scripted/fake
+  responses (see `test_api.py` and `test_chat_agent.py`).
+- Add or update tests with behavior changes. Bug fixes should include a test
+  that fails without the fix.
+
+## Style and workflow
+
+- `.editorconfig` sets tabs for all files; match the existing indentation and
+  quoting in each file.
+- Use type hints/annotations in Python and TypeScript types on public
+  interfaces. Keep docstrings and comments consistent with nearby code.
+- Commit messages follow Conventional Commits (`feat:`, `fix:`, `docs:`,
+  `chore:`, `ci:`), often with a scope-free summary line.
+- `README.md` is canonical. Update it for user-facing changes, then regenerate
+  `docs/index.md` with `scripts/build_docs_site.sh`. `docs/index.md` is
+  gitignored and must not be edited by hand.
+- `frontend/README.md` is stale `create-svelte` boilerplate; do not treat it as
+  project documentation.
+
+## Do not
+
+- Commit `.env` files, API keys, Firebase credentials, or ID tokens.
+- Add real network calls or credentials to tests.
+- Bypass backend authentication or validation in an endpoint or test.
+- Edit generated files (`docs/index.md`, `.svelte-kit/`, build output) by hand.
