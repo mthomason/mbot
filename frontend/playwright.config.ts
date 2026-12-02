@@ -15,6 +15,8 @@ export default defineConfig({
 	webServer: {
 		command: 'npm run build && npm run preview -- --host 127.0.0.1 --port 4173 --strictPort',
 		url: 'http://127.0.0.1:4173',
+		// Expose the test-only auth stub so specs can reach the signed-in UI.
+		env: { VITE_E2E_AUTH_BYPASS: '1' },
 		reuseExistingServer: !process.env.CI,
 		timeout: 180_000
 	}

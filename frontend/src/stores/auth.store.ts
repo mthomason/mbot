@@ -36,7 +36,49 @@ export const authentication: Writable<{
 		}
 	);
 
+// End-to-end tests cannot complete the Google popup flow. When Playwright
+// builds the app with this flag, expose a small sign-in stub so authenticated
+// UI can be exercised. Production builds never define the flag, so this branch
+// is compiled out and Firebase still controls authentication.
+const e2eAuthBypass: boolean = import.meta.env.VITE_E2E_AUTH_BYPASS === "1";
+
+if (e2eAuthBypass) {
+	authentication.set({
+		user_active: false,
+		firebase_controlled: true,
+		id_token: null,
+		unique_user_id: null,
+		user: null
+	});
+
+	if (typeof window !== "undefined") {
+		window.mbotE2EAuth = {
+			signIn(): void {
+				authentication.set({
+					user_active: true,
+					firebase_controlled: true,
+					id_token: "e2e-token",
+					unique_user_id: "e2e-user",
+					user: null
+				});
+			},
+			signOut(): void {
+				authentication.set({
+					user_active: false,
+					firebase_controlled: true,
+					id_token: null,
+					unique_user_id: null,
+					user: null
+				});
+			}
+		};
+	}
+}
+
 auth.onAuthStateChanged(async (user: User | null) => {
+	// The test stub owns the store while the bypass is active.
+	if (e2eAuthBypass) return;
+
 	console.log("Auth state changed.");
 
 	//let user_active: boolean;

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { signIn } from './support/auth';
 
 const PREVIEW_ORIGIN = 'http://127.0.0.1:4173';
 
@@ -58,6 +59,7 @@ test('sends a prompt and renders the streamed reply', async ({ page }) => {
 	});
 
 	await page.goto('/');
+	await signIn(page);
 	await page.getByPlaceholder('Write a message...').fill('Hi there');
 	await page.getByRole('button', { name: 'Send' }).click();
 
@@ -125,6 +127,7 @@ test('opts into the agent example and renders tool activity', async ({ page }) =
 	});
 
 	await page.goto('/');
+	await signIn(page);
 
 	const toolList = page.locator('details summary');
 	await expect(toolList).toContainText('all registered tools');

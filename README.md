@@ -240,7 +240,7 @@ cd docs && bundler-audit check --update
 
 To use the chat functionality, you must be authenticated. This is a deliberate feature of this starter project to demonstrate how to protect routes and integrate authentication in a modern web application.
 
-**Note:** Currently, there is no warning message if you attempt to use the chat without being authenticated. The chat simply will not respond. This is a known issue and will be addressed in a future update.
+When you are signed out, the chat input and controls are disabled and the chat window shows a login prompt. Sign in with the **Login** button in the header or in that prompt to start chatting.
 
 ## Agent Example
 
