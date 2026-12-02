@@ -1,0 +1,102 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+	checkPublicConfig,
+	fetchBackendStatus,
+	isPublicConfigComplete,
+	mapBackendStatus
+} from './setupStatus';
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
+
+const EXAMPLE_ENV = {
+	VITE_FIREBASE_API_KEY: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ-1234567890',
+	VITE_FIREBASE_AUTH_DOMAIN: 'your-project.firebaseapp.com',
+	VITE_FIREBASE_PROJECT_ID: 'my-firebase-project-id',
+	VITE_FIREBASE_STORAGE_BUCKET: 'your-project.appspot.com',
+	VITE_FIREBASE_MESSAGING_SENDER_ID: '000000000000',
+	VITE_FIREBASE_APP_ID: '1:000000000000:web:0000000000000000000000'
+};
+
+const VALID_ENV = {
+	VITE_FIREBASE_API_KEY: 'real-api-key',
+	VITE_FIREBASE_AUTH_DOMAIN: 'real.firebaseapp.com',
+	VITE_FIREBASE_PROJECT_ID: 'real-project',
+	VITE_FIREBASE_STORAGE_BUCKET: 'real.appspot.com',
+	VITE_FIREBASE_MESSAGING_SENDER_ID: '123456789012',
+	VITE_FIREBASE_APP_ID: '1:123456789012:web:abc123def456'
+};
+
+describe('checkPublicConfig', () => {
+	it('marks empty required values as missing', () => {
+		const checks = checkPublicConfig({});
+		expect(
+			checks
+				.filter((check) => check.required)
+				.every((check) => check.state === 'missing')
+		).toBe(true);
+		expect(isPublicConfigComplete(checks)).toBe(false);
+	});
+
+	it('marks the .env.example values as placeholders', () => {
+		const checks = checkPublicConfig(EXAMPLE_ENV);
+		expect(
+			checks
+				.filter((check) => check.required)
+				.every((check) => check.state === 'placeholder')
+		).toBe(true);
+		expect(isPublicConfigComplete(checks)).toBe(false);
+	});
+
+	it('is complete when every required value is set', () => {
+		expect(isPublicConfigComplete(checkPublicConfig(VALID_ENV))).toBe(true);
+	});
+});
+
+describe('mapBackendStatus', () => {
+	it('maps snake_case backend fields to camelCase', () => {
+		const status = mapBackendStatus({
+			complete: true,
+			firebase_project_id: 'real-project',
+			checks: [
+				{
+					id: 'openai_api_key',
+					label: 'OpenAI API key',
+					required: true,
+					state: 'set'
+				}
+			]
+		});
+		expect(status.firebaseProjectId).toBe('real-project');
+		expect(status.checks[0].state).toBe('set');
+	});
+});
+
+describe('fetchBackendStatus', () => {
+	it('returns null when the backend is unreachable', async () => {
+		vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('refused')));
+		await expect(fetchBackendStatus()).resolves.toBeNull();
+	});
+
+	it('returns mapped status for a successful response', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn().mockResolvedValue(
+				new Response(
+					JSON.stringify({
+						complete: false,
+						firebase_project_id: 'real-project',
+						checks: []
+					}),
+					{ status: 200 }
+				)
+			)
+		);
+		await expect(fetchBackendStatus()).resolves.toEqual({
+			complete: false,
+			firebaseProjectId: 'real-project',
+			checks: []
+		});
+	});
+});
