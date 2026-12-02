@@ -1,0 +1,238 @@
+import asyncio
+import json
+from datetime import UTC, datetime
+
+from agents import RunConfig
+from agents.testing import ScriptedModel, assistant_message, function_call
+from agents.tool_context import ToolContext
+
+from app.agents import chat_agent
+from app.agents.tools import time_tools
+from app.agents.chat_agent import (
+	AgentTextDelta,
+	AgentToolFinished,
+	AgentToolStarted,
+	build_chat_agent,
+	stream_agent_events,
+)
+from app.api.v1.endpoints import chat
+
+
+async def _collect_events(events):
+	return [event async for event in events]
+
+
+def test_format_local_time_converts_to_the_requested_zone():
+	moment = datetime(2026, 1, 15, 17, 30, tzinfo=UTC)
+
+	result = time_tools.format_local_time("America/New_York", moment)
+
+	assert result == "2026-01-15 12:30:00 EST (-0500)"
+
+
+def test_format_local_time_treats_naive_datetimes_as_utc():
+	moment = datetime(2026, 1, 15, 17, 30)
+
+	result = time_tools.format_local_time("UTC", moment)
+
+	assert result == "2026-01-15 17:30:00 UTC (+0000)"
+
+
+def test_get_local_time_returns_a_readable_error_for_unknown_zones():
+	arguments = json.dumps({"timezone": "Mars/Olympus"})
+	context = ToolContext(
+		None,
+		tool_name="get_local_time",
+		tool_call_id="call-1",
+		tool_arguments=arguments,
+		run_config=RunConfig(tracing_disabled=True),
+	)
+
+	result = asyncio.run(
+		time_tools.get_local_time.on_invoke_tool(context, arguments)
+	)
+
+	assert "Unknown time zone 'Mars/Olympus'" in result
+
+
+def test_get_local_time_rejects_non_iana_time_zone_keys():
+	arguments = json.dumps({"timezone": "/etc/passwd"})
+	context = ToolContext(
+		None,
+		tool_name="get_local_time",
+		tool_call_id="call-1",
+		tool_arguments=arguments,
+		run_config=RunConfig(tracing_disabled=True),
+	)
+
+	result = asyncio.run(
+		time_tools.get_local_time.on_invoke_tool(context, arguments)
+	)
+
+	assert "Unknown time zone '/etc/passwd'" in result
+
+
+def test_build_chat_agent_registers_the_available_tools():
+	agent = build_chat_agent(model=ScriptedModel([]))
+
+	assert agent.tools == [time_tools.get_local_time]
+	assert agent.instructions == chat_agent.INSTRUCTIONS
+
+
+def test_agent_tools_endpoint_lists_registered_tools(client):
+	response = client.get("/chat/agent/tools")
+
+	assert response.status_code == 200
+	assert response.json() == [
+		{
+			"name": "get_local_time",
+			"description": time_tools.get_local_time.description,
+		}
+	]
+
+
+def test_stream_agent_events_runs_a_tool_and_reports_its_result(monkeypatch):
+	monkeypatch.setattr(
+		time_tools,
+		"utc_now",
+		lambda: datetime(2026, 1, 15, 17, 30, tzinfo=UTC),
+	)
+
+	model = ScriptedModel(
+		[
+			[
+				function_call(
+					"get_local_time",
+					{"timezone": "America/New_York"},
+					call_id="call-1",
+				)
+			],
+			[assistant_message("It is 12:30 PM in New York.")],
+		]
+	)
+	agent = build_chat_agent(model=model)
+
+	events = asyncio.run(
+		_collect_events(
+			stream_agent_events(agent=agent, message="What time is it in New York?")
+		)
+	)
+
+	assert events == [
+		AgentToolStarted(tool_name="get_local_time", call_id="call-1"),
+		AgentToolFinished(tool_name="get_local_time", call_id="call-1"),
+		AgentTextDelta(text="It is 12:30 PM in New York."),
+	]
+
+	# The real tool ran and its output was sent back to the model.
+	tool_output = model.last_call.input[-1]
+	assert tool_output["type"] == "function_call_output"
+	assert tool_output["output"] == "2026-01-15 12:30:00 EST (-0500)"
+	model.assert_complete()
+
+
+def test_agent_chat_streams_tool_progress_then_the_answer(authed_client, monkeypatch):
+	async def fake_stream_agent_events(*, agent, message):
+		assert agent is not None
+		assert message == "What time is it?"
+		yield AgentToolStarted(tool_name="get_local_time", call_id="call-1")
+		yield AgentToolFinished(tool_name="get_local_time", call_id="call-1")
+		yield AgentTextDelta(text="It is noon.")
+		yield AgentTextDelta(text=" Enjoy your day.")
+
+	monkeypatch.setattr(chat, "build_chat_agent", lambda **kwargs: object())
+	monkeypatch.setattr(chat, "stream_agent_events", fake_stream_agent_events)
+
+	response = authed_client.post(
+		"/chat",
+		json={"message": "What time is it?", "agent": True},
+	)
+
+	assert response.status_code == 200
+	assert response.headers["content-type"].startswith("application/x-ndjson")
+
+	events = [json.loads(line) for line in response.text.strip().splitlines()]
+	assert events[0]["event"] == "tool_start"
+	assert events[0]["tool_name"] == "get_local_time"
+	assert events[0]["tool_call_id"] == "call-1"
+	assert events[0]["content"] == ""
+	assert events[0]["is_end"] is False
+
+	assert events[1]["event"] == "tool_end"
+	assert events[1]["tool_name"] == "get_local_time"
+
+	assert [event["content"] for event in events[2:4]] == ["It is noon.", " Enjoy your day."]
+	assert all(event["event"] == "message" for event in events[2:4])
+	assert all(event["user_id"] == "test-user" for event in events)
+
+	assert events[-1]["event"] == "done"
+	assert events[-1]["is_end"] is True
+
+
+def test_agent_chat_endpoint_runs_the_tool_without_a_live_model(
+	authed_client, monkeypatch
+):
+	monkeypatch.setattr(
+		time_tools,
+		"utc_now",
+		lambda: datetime(2026, 1, 15, 17, 30, tzinfo=UTC),
+	)
+
+	model = ScriptedModel(
+		[
+			[
+				function_call(
+					"get_local_time",
+					{"timezone": "America/New_York"},
+					call_id="call-1",
+				)
+			],
+			[assistant_message("It is 12:30 PM in New York.")],
+		]
+	)
+	monkeypatch.setattr(
+		chat,
+		"build_chat_agent",
+		lambda **kwargs: build_chat_agent(model=model),
+	)
+
+	response = authed_client.post(
+		"/chat",
+		json={"message": "What time is it in New York?", "agent": True},
+	)
+
+	events = [json.loads(line) for line in response.text.strip().splitlines()]
+	assert [event["event"] for event in events] == [
+		"tool_start",
+		"tool_end",
+		"message",
+		"done",
+	]
+	assert events[0]["tool_name"] == "get_local_time"
+	assert events[0]["tool_call_id"] == "call-1"
+	assert events[2]["content"] == "It is 12:30 PM in New York."
+	assert events[-1]["is_end"] is True
+
+	# The endpoint streamed the real tool's result back through the SDK.
+	assert "2026-01-15 12:30:00 EST (-0500)" in model.last_call.input[-1]["output"]
+	model.assert_complete()
+
+
+def test_agent_chat_reports_failures_in_band(authed_client, monkeypatch):
+	async def failing_stream_agent_events(*, agent, message):
+		raise RuntimeError("provider unavailable")
+		yield  # pragma: no cover - makes this function an async generator
+
+	monkeypatch.setattr(chat, "build_chat_agent", lambda **kwargs: object())
+	monkeypatch.setattr(chat, "stream_agent_events", failing_stream_agent_events)
+
+	response = authed_client.post(
+		"/chat",
+		json={"message": "Hello", "agent": True},
+	)
+
+	events = [json.loads(line) for line in response.text.strip().splitlines()]
+	assert len(events) == 1
+	assert events[0]["event"] == "error"
+	assert events[0]["is_end"] is True
+	assert "provider unavailable" not in events[0]["content"]
