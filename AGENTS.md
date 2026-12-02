@@ -80,6 +80,10 @@ a backend startup smoke test). Run the same commands before opening a PR.
 | Change chat state transitions | `frontend/src/lib/ChatState.ts` |
 | Change the NDJSON protocol | `backend/app/api/v1/endpoints/chat.py`, `frontend/src/lib/ChatStreamParser.ts` |
 | Change how chat requests are sent | `frontend/src/lib/ChatClient.ts` |
+| Change chat history storage | `backend/app/storage/conversations.py` |
+| Change saved-conversation endpoints | `backend/app/api/v1/endpoints/conversations.py` |
+| Change the history sidebar or replay | `frontend/src/routes/chat/+page.svelte`, `frontend/src/components/ConversationList.svelte` |
+| Change the model context window | `MAX_HISTORY_MESSAGES` in `backend/app/api/v1/endpoints/chat.py` |
 | Add or change an API endpoint | `backend/app/api/v1/endpoints/`; routers are included in `backend/main.py` |
 | Add an agent tool | `backend/app/agents/tools/`; register it in `CHAT_AGENT_TOOLS` in `backend/app/agents/chat_agent.py` |
 | Change auth behavior | `frontend/src/stores/auth.store.ts`, `frontend/src/components/Login.svelte`, `backend/mserv/utilities/firebase_token_verifier.py` |
@@ -98,6 +102,23 @@ a backend startup smoke test). Run the same commands before opening a PR.
   events are translated into `tool_start` / `tool_end` records; see
   `backend/app/agents/README.md` for the full record table and the steps to add
   a tool.
+- Chat history lives in SQLite behind `backend/app/storage/conversations.py`.
+  The store is synchronous: the streaming endpoint calls it through
+  `asyncio.to_thread`, and the conversation CRUD endpoints are synchronous
+  handlers so FastAPI runs them in its thread pool.
+- `POST /chat` accepts an optional `conversation_id`. Ownership is checked
+  before the response starts streaming, the user prompt is saved before the
+  model call, and the assistant/tool transcript is saved after streaming. Every
+  NDJSON record includes `conversation_id`.
+- Model context is the last `MAX_HISTORY_MESSAGES` user/assistant rows. Tool
+  rows exist for replay only and are excluded from model input.
+- The store is initialized in `MbotDelegate.lifespan`. Its path comes from
+  `appconfig.database_settings.sqlite.path` in `config.json` (relative to the
+  config file) and can be overridden with `MBOT_SQLITE_PATH`. The database and
+  its WAL files are gitignored.
+- Saved-conversation endpoints live in `conversations.py`. Every query is
+  scoped by the verified Firebase uid; a conversation owned by someone else
+  returns 404 rather than revealing that it exists.
 - `backend/app/agents/` owns everything SDK-specific. Keep FastAPI concerns in
   the endpoint and provider-neutral events in the agent module.
 - `backend/mserv/` contains configuration and the Firebase token verifier.
@@ -111,9 +132,18 @@ a backend startup smoke test). Run the same commands before opening a PR.
 - Keep the chat layers separate: `ChatStreamParser` parses NDJSON, `ChatState`
   applies pure state transitions, `chat.store.ts` wraps them for Svelte, and
   `ChatWindow` only renders.
-- Chat state is created per component (`createChatStore`), so navigating away
-  clears the conversation. Preserve that behavior unless the task says
-  otherwise.
+- The live chat store is still created per component, so navigating away clears
+  the in-memory transcript. Saved conversations are reloaded from the server:
+  the `/chat` page owns the selection and `?conversation=<id>`, and
+  `ChatWindow` loads when that prop changes.
+- `ChatState.hydrateChatState` is the only transcript-to-UI mapping and
+  `ChatClient` is the only snake_case-to-camelCase mapping. Keep replay and live
+  streaming going through the same state types.
+- Mirrored auth state in `ChatWindow` (`authResolved`, `isAuthenticated`) must
+  stay reactive values. Calling helper functions from the template does not
+  create the store dependencies Svelte needs.
+- Conversation URL updates use `goto(..., { shallow: true })` so selecting or
+  creating a chat does not remount the page and drop an in-flight stream.
 - Components use Svelte 5 in **legacy mode** (`let`, `$:` reactive statements,
   `$store` auto-subscriptions, `onMount`/`afterUpdate`). Match the surrounding
   file rather than migrating to runes.
@@ -129,7 +159,9 @@ a backend startup smoke test). Run the same commands before opening a PR.
 - Unit-test pure logic with Vitest (`frontend/src/**/*.test.ts`). Playwright
   specs live in `frontend/tests/` and cover user-visible flows.
 - Playwright has no live backend. Mock `http://localhost:8000` with
-  `page.route` and add the CORS headers the browser expects.
+  `page.route` and add the CORS headers the browser expects. Specs that open
+  `/chat` must also mock the conversation list, detail, and delete endpoints,
+  not just `POST /chat`.
 - Playwright cannot complete the Google sign-in popup. A spec that needs an
   authenticated session must use whatever test-only auth seam the app provides;
   never commit real Firebase credentials.
@@ -137,6 +169,10 @@ a backend startup smoke test). Run the same commands before opening a PR.
   sets dummy environment variables before importing the app and provides
   `client` and `authed_client` fixtures; use `monkeypatch` and scripted/fake
   responses (see `test_api.py` and `test_chat_agent.py`).
+- History tests get a fresh SQLite file per test: the client fixtures set
+  `MBOT_SQLITE_PATH` before `TestClient` enters the lifespan, and the `store`
+  fixture builds a `ConversationStore` on `tmp_path` for direct store tests.
+  Never let a test write to `backend/data/mbot.sqlite3`.
 - Add or update tests with behavior changes. Bug fixes should include a test
   that fails without the fix.
 
@@ -157,6 +193,8 @@ a backend startup smoke test). Run the same commands before opening a PR.
 ## Do not
 
 - Commit `.env` files, API keys, Firebase credentials, or ID tokens.
+- Commit the local SQLite database (`backend/data/`) or its WAL/SHM files.
 - Add real network calls or credentials to tests.
 - Bypass backend authentication or validation in an endpoint or test.
+- Read or delete conversations without the `user_id` scope in SQL.
 - Edit generated files (`docs/index.md`, `.svelte-kit/`, build output) by hand.

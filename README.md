@@ -34,6 +34,8 @@ This project is designed for:
 - Modern Frontend: Built with SvelteKit for reactive UI.
 - FastAPI Backend: Async API integration with OpenAI.
 - Secure Authentication: Firebase for user authentication.
+- Saved Chat History: Per-user conversations persisted in SQLite, with resume,
+  delete, and tool-activity replay.
 - Opt-in Agent Example: Toggle a tool-using agent built with the OpenAI Agents SDK.
 - Boilerplate for AI Apps: A great foundation for interactive AI chat solutions.
 
@@ -50,9 +52,10 @@ This project is designed for:
 5. [Running the Project](#running-the-project)
 6. [Testing](#testing)
 7. [Authentication](#authentication)
-8. [Agent Example](#agent-example)
-9. [Contributing](#contributing)
-10. [License](#license)
+8. [Chat History](#chat-history)
+9. [Agent Example](#agent-example)
+10. [Contributing](#contributing)
+11. [License](#license)
 
 ## Getting Started
 
@@ -113,6 +116,8 @@ frontend/              # SvelteKit app for the UI
 backend/               # FastAPI app for APIs
 backend/app/           # FastAPI endpoints and logic
 backend/app/agents/    # Opt-in Agents SDK example, tools, and tests guide
+backend/app/storage/   # SQLite conversation store
+backend/data/          # Local SQLite database (gitignored)
 backend/mserv/         # Backend utilities and config
 electron/              # Optional Electron app (if applicable)
 docs/                  # Documentation files
@@ -137,6 +142,12 @@ OPENAI_API_KEY_MBOT=sk-xxxxxxxxxxxxxxxxxxxx
 
 - **GOOGLE_PROJECT_ID_MBOT**: Your Firebase project ID, used for authentication.
 - **OPENAI_API_KEY_MBOT**: Your API key for OpenAI services. Remember that usage may incur costs.
+
+Chat history is stored in SQLite. The default location is
+`backend/data/mbot.sqlite3`, configured by
+`appconfig.database_settings.sqlite.path` in `backend/config.json`. Set
+`MBOT_SQLITE_PATH` to override it; a relative value is resolved from the
+backend directory. The database file and its WAL files are gitignored.
 
 ### Step 2: Frontend Environment Variables
 
@@ -242,6 +253,41 @@ To use the chat functionality, you must be authenticated. This is a deliberate f
 
 When you are signed out, the chat input and controls are disabled and the chat window shows a login prompt. Sign in with the **Login** button in the header or in that prompt to start chatting.
 
+## Chat History
+
+Chats are saved per authenticated user. The conversation list on the **Chat**
+page shows saved chats newest first. Selecting one reloads its transcript and
+continues it, so follow-up questions include prior turns as context. The delete
+button removes the conversation and its messages.
+
+- **Storage**: SQLite (`backend/data/mbot.sqlite3` by default). The store uses
+  WAL mode and creates its schema on startup.
+- **Ownership**: every request is scoped to the Firebase uid from the verified
+  ID token. A conversation that belongs to another user returns **404**, not
+  **403**, so its existence is not revealed.
+- **Context**: the last 20 conversational messages are sent to the model. Tool
+  activity is stored for replay but is not sent to the model.
+- **Replay**: tool calls appear in saved transcripts with their finished state.
+- **Links**: the selected chat is reflected as `?conversation=<id>` on `/chat`,
+  so refresh and pasted links reopen the same conversation.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /chat` | Stream a reply. Send `conversation_id` to resume; omit it to create a new chat. |
+| `GET /chat/conversations` | List the current user's conversations (newest first). |
+| `GET /chat/conversations/{id}` | Load one conversation and its transcript. |
+| `DELETE /chat/conversations/{id}` | Delete a conversation and its messages. |
+
+All endpoints require `Authorization: Bearer <firebase-id-token>`. The
+`POST /chat` response records include `conversation_id` so the client can adopt
+a server-created chat.
+
+The history UI reuses the same chat layers as the live stream: `ChatClient`
+fetches the conversation, `ChatState.hydrateChatState` rebuilds the entries
+(including tool rows), and `ChatWindow` renders them. See
+[`AGENTS.md`](https://github.com/mthomason/mbot/blob/master/AGENTS.md) for the
+maintenance notes.
+
 ## Agent Example
 
 The chat window includes an opt-in **Use agent example (tool use)** checkbox.
@@ -249,7 +295,9 @@ It sends `"agent": true` with the request and runs a small
 [OpenAI Agents SDK](https://github.com/openai/openai-agents-python) agent with
 `get_local_time` and `random_number` tools. The **Tools** page lists every
 registered tool, because the option enables all of them. While a tool runs, the
-UI shows a progress row, then the assistant's answer streams in as usual.
+UI shows a progress row, then the assistant's answer streams in as usual. Tool
+activity is saved with the conversation, so it reappears when you reopen the
+chat.
 
 The default chat path is unchanged when the checkbox is off. The agent uses the
 same `OPENAI_BASE_URL_MBOT` and model configuration as the regular chat path.
