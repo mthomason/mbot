@@ -214,7 +214,10 @@
 				if (streamEvent.type === "message" && streamEvent.isEnd) break;
 			}
 		} catch (error: unknown) {
-			appendError(error instanceof Error ? error.message : "An error occurred.");
+			const message: string = error instanceof TypeError
+				? "Cannot reach the backend at http://localhost:8000. Check that it is running, or open /setup."
+				: error instanceof Error ? error.message : "An error occurred.";
+			appendError(message);
 			console.error(error);
 		} finally {
 			endTurn();

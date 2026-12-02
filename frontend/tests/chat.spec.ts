@@ -122,3 +122,16 @@ test('opts into the agent example and renders tool activity', async ({ page }) =
 	expect(captured!.body).toEqual({ message: 'What time is it?', agent: true });
 	expect(captured!.authorization).toMatch(/^Bearer\b/);
 });
+
+test('explains when the backend cannot be reached', async ({ page }) => {
+	await page.route('http://localhost:8000/chat', (route) => route.abort());
+
+	await page.goto('/');
+	await signIn(page);
+	await page.getByPlaceholder('Write a message...').fill('Hi there');
+	await page.getByRole('button', { name: 'Send' }).click();
+
+	await expect(
+		page.getByText(/Cannot reach the backend at http:\/\/localhost:8000/)
+	).toBeVisible();
+});
