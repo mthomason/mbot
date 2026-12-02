@@ -339,9 +339,9 @@
 							'bg-blue-400 text-white ml-auto' :
 							'bg-gray-400 text-black mr-auto'}`}">
 				{#if entry.role === "bot"}
-					<p class="prose">{@html renderMarkdown(entry.content)}</p>
+					<div class="prose max-w-none dark:prose-invert">{@html renderMarkdown(entry.content)}</div>
 				{:else}
-					<p class="prose">{entry.content}</p>
+					<p>{entry.content}</p>
 				{/if}
 			</div>
 		{/if}

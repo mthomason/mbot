@@ -195,7 +195,12 @@ branch out.
 - Use Tailwind utility classes and the existing Skeleton tokens.
 - Add `dark:` variants for every new color.
 - Dark mode is controlled by a `data-mode` attribute (see
-  `src/components/LightSwitch.svelte` and `tailwind.config.js`).
+  `src/components/LightSwitch.svelte` and the `@custom-variant dark` rule in
+  `src/styles/app.css`).
+- Tailwind v4 uses CSS-first configuration. Register plugins with `@plugin` in
+  `src/styles/app.css`; for example, the Markdown renderer relies on
+  `@plugin "@tailwindcss/typography"`. `tailwind.config.js` is not loaded
+  automatically.
 - Use `resolve()` from `$app/paths` for internal links.
 - Markdown is rendered with `markdown-it`. Its raw-HTML option stays off, so
   model output is escaped before `{@html}` renders it.
