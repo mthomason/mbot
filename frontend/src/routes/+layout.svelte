@@ -9,12 +9,19 @@
 	import Login from '../components/Login.svelte';
 	import LeftNavBar from '../components/LeftNavBar.svelte';
 	import LightSwitch from '../components/LightSwitch.svelte';
+	import SetupPanel from '../components/SetupPanel.svelte';
+	import { isPublicConfigReady } from '../lib/setupStatus.ts';
 
 	const animBackdrop = 'transition transition-discrete opacity-0 starting:data-[state=open]:opacity-0 data-[state=open]:opacity-100';
 	const animDrawer = 'transition transition-discrete opacity-0 -translate-x-full starting:data-[state=open]:opacity-0 starting:data-[state=open]:-translate-x-full data-[state=open]:opacity-100 data-[state=open]:translate-x-0';
 
 </script>
 
+<!-- Without public Firebase config the app shell cannot sign in, so show the
+     setup panel instead of mounting Firebase-dependent components. -->
+{#if !isPublicConfigReady}
+	<SetupPanel />
+{:else}
 <!-- Drawer (mobile sidebar) -->
 <Dialog>
 	<!-- Trigger button lives in the AppBar -->
@@ -83,3 +90,4 @@
 
 	</div>
 </Dialog>
+{/if}
