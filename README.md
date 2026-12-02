@@ -81,20 +81,16 @@ cd mbot
 
 #### 2. Set Up the Backend
 
-```bash
-cd backend
-python -m venv venv
-source venv/bin/activate (On Windows: venv\Scripts\activate)
-pip install -r ../requirements.txt
-```
-
-Alternatively, you can install the `.venv` in the projects root directory
+From the repository root:
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate (On Windows: .venv\Scripts\activate)
-pip install requirements.txt
+python3 -m venv .venv
+source .venv/bin/activate          # On Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
 ```
+
+`requirements-dev.txt` installs the runtime dependencies plus the test tools
+used by CI.
 
 #### 3. Set Up the Frontend
 
@@ -178,8 +174,8 @@ The recommended way to run the application is by using the provided "Launch mbot
 To run the project:
 
 1. Open the project root in VSCode.
-2. After you've created the `venv` virtual environment, VS Code should automatically detect it and ask if you want to use it for the workspace. Click "Yes" to accept.
-3. If you are not prompted, you can manually select the interpreter by opening the Command Palette (`Ctrl+Shift+P` or `Cmd+Shift+P`) and typing "Python: Select Interpreter". Choose the interpreter located in the `venv/bin` (or `venv\Scripts` on Windows) directory.
+2. After you've created the `.venv` virtual environment, VS Code should automatically detect it and ask if you want to use it for the workspace. Click "Yes" to accept.
+3. If you are not prompted, you can manually select the interpreter by opening the Command Palette (`Ctrl+Shift+P` or `Cmd+Shift+P`) and typing "Python: Select Interpreter". Choose the interpreter located in the `.venv/bin` (or `.venv\Scripts` on Windows) directory.
 4. Navigate to the "Run and Debug" view (usually in the left-hand sidebar).
 5. Select the `Launch mbot (client and server)` configuration from the dropdown menu.
 6. Press F5 or click the green play button to start both the frontend and backend servers.
@@ -189,9 +185,9 @@ Alternatively, you can run the components manually:
 ### Backend
 
 ```bash
+source .venv/bin/activate
 cd backend
-source venv/bin/activate
-uvicorn main:fastapi_app --reload
+python -m uvicorn main:fastapi_app --reload
 ```
 
 ### Frontend
