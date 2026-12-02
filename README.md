@@ -21,6 +21,7 @@ The backend is build using the following:
 - [Python3](https://docs.python.org/3.13/) for the backend
 - [FastAPI](https://fastapi.tiangolo.com/) for backend server
 - [OpenAI-Python](https://github.com/openai/openai-python) for chat completions (_works with other services like Google Gemini_)
+- [OpenAI Agents SDK](https://github.com/openai/openai-agents-python) for the opt-in tool-using agent example
 
 This project is designed for:
 
@@ -33,6 +34,7 @@ This project is designed for:
 - Modern Frontend: Built with SvelteKit for reactive UI.
 - FastAPI Backend: Async API integration with OpenAI.
 - Secure Authentication: Firebase for user authentication.
+- Opt-in Agent Example: Toggle a tool-using agent built with the OpenAI Agents SDK.
 - Boilerplate for AI Apps: A great foundation for interactive AI chat solutions.
 
 ## Demo
@@ -48,8 +50,9 @@ This project is designed for:
 5. [Running the Project](#running-the-project)
 6. [Testing](#testing)
 7. [Authentication](#authentication)
-8. [Contributing](#contributing)
-9. [License](#license)
+8. [Agent Example](#agent-example)
+9. [Contributing](#contributing)
+10. [License](#license)
 
 ## Getting Started
 
@@ -106,12 +109,13 @@ See [Environment Variables](#environment-variables)
 ## Project Structure
 
 ```bash
-frontend/         # SvelteKit app for the UI
-backend/          # FastAPI app for APIs
-backend/app/      # FastAPI endpoints and logic
-backend/mserv/    # Backend utilities and config
-electron/         # Optional Electron app (if applicable)
-docs/             # Documentation files
+frontend/              # SvelteKit app for the UI
+backend/               # FastAPI app for APIs
+backend/app/           # FastAPI endpoints and logic
+backend/app/agents/    # Opt-in Agents SDK example, tools, and tests guide
+backend/mserv/         # Backend utilities and config
+electron/              # Optional Electron app (if applicable)
+docs/                  # Documentation files
 ```
 
 ## Environment Variables
@@ -237,6 +241,24 @@ cd docs && bundler-audit check --update
 To use the chat functionality, you must be authenticated. This is a deliberate feature of this starter project to demonstrate how to protect routes and integrate authentication in a modern web application.
 
 **Note:** Currently, there is no warning message if you attempt to use the chat without being authenticated. The chat simply will not respond. This is a known issue and will be addressed in a future update.
+
+## Agent Example
+
+The chat window includes an opt-in **Use agent example (tool use)** checkbox.
+It sends `"agent": true` with the request and runs a small
+[OpenAI Agents SDK](https://github.com/openai/openai-agents-python) agent with a
+`get_local_time` tool. The checkbox lists every registered tool, because the
+option enables all of them. While a tool runs, the UI shows a progress row, then
+the assistant's answer streams in as usual.
+
+The default chat path is unchanged when the checkbox is off. The agent uses the
+same `OPENAI_BASE_URL_MBOT` and model configuration as the regular chat path.
+
+See [`backend/app/agents/README.md`](https://github.com/mthomason/mbot/blob/master/backend/app/agents/README.md)
+for the module layout and a step-by-step guide to adding another tool. A new tool that
+reuses the existing progress display only needs to be implemented, tested, and
+added to `CHAT_AGENT_TOOLS`; the FastAPI endpoint and Svelte component already
+handle it.
 
 ## Contributing
 

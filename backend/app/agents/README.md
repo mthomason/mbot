@@ -1,0 +1,124 @@
+# Agent example
+
+The chat endpoint has an opt-in [OpenAI Agents SDK](https://github.com/openai/openai-agents-python)
+path that demonstrates a tool call without changing the default
+provider-compatible chat flow.
+
+Send `"agent": true` in the `POST /chat` body to opt in:
+
+```json
+{ "message": "What time is it in New York?", "agent": true }
+```
+
+The Svelte chat window enables this with the **Use agent example (tool use)**
+checkbox. The default request (no `agent` field) still uses the original
+Chat Completions path.
+
+## How the pieces fit
+
+| File | Responsibility |
+| --- | --- |
+| `backend/app/agents/chat_agent.py` | Agent definition, instructions, explicit tool registration, SDK runner invocation, and normalization of SDK events into a small event vocabulary. |
+| `backend/app/agents/tools/` | Tool implementations grouped by purpose. Each tool is a typed function with a description the model can read. |
+| `backend/app/api/v1/endpoints/chat.py` | Firebase authentication, request validation, and translation of agent events into the NDJSON stream. |
+| `frontend/src/lib/ChatStreamParser.ts` | Parses NDJSON records, including records split across network chunks. |
+| `frontend/src/lib/ChatState.ts` | Pure chat-state transitions (messages and tool activity). |
+| `frontend/src/stores/chat.store.ts` | Svelte store wrapper around the state transitions. |
+| `frontend/src/components/ChatWindow.svelte` | Renders messages and tool activity; contains no stream parsing. |
+
+The endpoint and UI are generic: they display whatever tool name the SDK
+reports, so a new tool does not require HTTP or Svelte changes.
+
+The checkbox is all-or-nothing: enabling it lets the agent use every registered
+tool. The UI fetches `GET /chat/agent/tools` (public capability metadata) to
+show that list, so registering a tool also updates what the checkbox explains.
+
+## Adding a second tool
+
+`get_local_time` is the reference implementation. Add another tool by
+implementing it, testing it, and registering it with the agent.
+
+### 1. Implement the tool
+
+Create a module under `backend/app/agents/tools/`, grouped with related tools.
+Keep the logic in a plain function so it is easy to test, then wrap it with
+`@function_tool` for the model:
+
+```python
+# backend/app/agents/tools/math_tools.py
+
+from agents import function_tool
+
+
+def add_numbers_impl(left: float, right: float) -> float:
+	return left + right
+
+
+@function_tool
+def add_numbers(left: float, right: float) -> float:
+	"""Add two numbers.
+
+	Args:
+		left: The first number.
+		right: The second number.
+	"""
+	return add_numbers_impl(left, right)
+```
+
+The function name becomes the tool name, the type hints become the JSON schema,
+and the docstring becomes the description shown to the model. Give the tool a
+clear description so the model knows when to call it.
+
+Tool errors should be returned as readable strings (as `get_local_time` does
+for an unknown time zone) rather than raised, so the model can recover.
+
+### 2. Test it
+
+Test the plain function without FastAPI or a model:
+
+```python
+# backend/tests/test_math_tools.py
+
+from app.agents.tools.math_tools import add_numbers_impl
+
+
+def test_add_numbers():
+	assert add_numbers_impl(2, 3) == 5
+```
+
+The existing `backend/tests/test_chat_agent.py` shows how to exercise the full
+SDK loop with `ScriptedModel` and the real tool. Use that pattern when a tool
+needs an end-to-end assertion.
+
+### 3. Register it
+
+Add the tool to `CHAT_AGENT_TOOLS` in `backend/app/agents/chat_agent.py`:
+
+```python
+from app.agents.tools.math_tools import add_numbers
+
+CHAT_AGENT_TOOLS = [
+	get_local_time,
+	add_numbers,
+]
+```
+
+That is the whole change. The endpoint already translates the SDK's
+`tool_called` and `tool_output` events into `tool_start` / `tool_end` NDJSON
+records, and the Svelte UI already renders any tool name with a running and
+completed state. The tool also appears automatically in the checkbox's
+registered-tool list.
+
+## NDJSON records
+
+Each line is one JSON object. The fields used by the UI are:
+
+| `event` | Meaning | Fields |
+| --- | --- | --- |
+| `message` | Assistant text chunk | `content`, `is_end` |
+| `tool_start` | A tool call is about to run | `tool_name`, `tool_call_id` |
+| `tool_end` | A tool call finished | `tool_name`, `tool_call_id` |
+| `done` | The run is complete | `is_end` |
+| `error` | The run failed after streaming started | `content`, `is_end` |
+
+Every record also includes `user_id`.

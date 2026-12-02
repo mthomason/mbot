@@ -3,16 +3,27 @@
 # File: backend/app/api/v1/endpoints/chat.py
 
 import asyncio
+import logging
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.params import Depends
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from typing import AsyncGenerator, Optional, Generator, Annotated
+from typing import AsyncGenerator, Literal, Optional, Generator, Annotated
 from uuid import UUID
 from openai.types.chat import ChatCompletionChunk
 from mserv.utilities.firebase_token_verifier import FirebaseTokenVerifier
+from app.agents.chat_agent import (
+	AgentTextDelta,
+	AgentToolFinished,
+	AgentToolStarted,
+	build_chat_agent,
+	describe_chat_tools,
+	stream_agent_events,
+)
 import os
 import openai
+
+logger = logging.getLogger(__name__)
 
 OPENAI_PREVIEW: bool = True
 
@@ -57,11 +68,20 @@ chats: dict[UUID, list[dict[str, str]]] = {}
 
 class ChatMessage(BaseModel):
 	message: str
+	# Opt in to the Agents SDK example. The default path below is unchanged.
+	agent: bool = False
 
 class ChatResponse(BaseModel):
 	user_id: str
-	content: str
-	is_end: bool
+	content: str = ""
+	is_end: bool = False
+	event: Literal["message", "tool_start", "tool_end", "done", "error"] = "message"
+	tool_name: str | None = None
+	tool_call_id: str | None = None
+
+class AgentToolInfoResponse(BaseModel):
+	name: str
+	description: str
 
 async def get_chat_response_async(message: str) -> openai.AsyncStream[ChatCompletionChunk] | None:
 	return await async_openai_client.chat.completions.create(
@@ -103,6 +123,64 @@ async def get_current_user_id(request: Request) -> str:
 
 	return user_id
 
+
+async def stream_agent_ndjson(message: str, user_id: str) -> AsyncGenerator[str, None]:
+	"""Translate the agent's semantic events into NDJSON for the browser."""
+	try:
+		agent = build_chat_agent(
+			model=AI_MODEL_CHAT_FAST,
+			openai_client=async_openai_client,
+		)
+		async for agent_event in stream_agent_events(agent=agent, message=message):
+			if isinstance(agent_event, AgentTextDelta):
+				response = ChatResponse(
+					user_id=user_id,
+					content=agent_event.text,
+					event="message",
+				)
+			elif isinstance(agent_event, AgentToolStarted):
+				response = ChatResponse(
+					user_id=user_id,
+					event="tool_start",
+					tool_name=agent_event.tool_name,
+					tool_call_id=agent_event.call_id,
+				)
+			elif isinstance(agent_event, AgentToolFinished):
+				response = ChatResponse(
+					user_id=user_id,
+					event="tool_end",
+					tool_name=agent_event.tool_name,
+					tool_call_id=agent_event.call_id,
+				)
+			else:
+				continue
+
+			yield response.model_dump_json() + "\n"
+
+		# The stream has already started, so signal completion in-band.
+		yield ChatResponse(user_id=user_id, event="done", is_end=True).model_dump_json() + "\n"
+	except Exception:
+		logger.exception("Agent chat request failed for user %s", user_id)
+		yield ChatResponse(
+			user_id=user_id,
+			content="The agent request failed. Please try again.",
+			event="error",
+			is_end=True,
+		).model_dump_json() + "\n"
+
+
+@router.get("/chat/agent/tools", response_model=list[AgentToolInfoResponse])
+async def agent_tools_endpoint() -> list[AgentToolInfoResponse]:
+	"""List the tools registered with the opt-in agent.
+
+	This is public capability metadata; it contains no user data.
+	"""
+	return [
+		AgentToolInfoResponse(name=tool.name, description=tool.description)
+		for tool in describe_chat_tools()
+	]
+
+
 @router.post("/chat", status_code=status.HTTP_200_OK)
 async def chat_endpoint_async(chat_message: ChatMessage,
 							  user_id: Annotated[str, Depends(get_current_user_id)]) -> StreamingResponse:
@@ -113,11 +191,12 @@ async def chat_endpoint_async(chat_message: ChatMessage,
 	if len(chat_message.message) > 1024:
 		raise HTTPException(status_code=400, detail="Message too long")
 
-	print("Value:", chat_message)
-	print("Type:", type(chat_message))
-	print("User ID:", user_id)
-
 	async def event_stream_json_async() -> AsyncGenerator[str, None]:
+		if chat_message.agent:
+			async for line in stream_agent_ndjson(chat_message.message, user_id):
+				yield line
+			return
+
 		try:
 			response: openai.AsyncStream[ChatCompletionChunk] | None = await get_chat_response_async(chat_message.message)
 			is_end: bool = False
