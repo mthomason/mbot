@@ -246,10 +246,10 @@ To use the chat functionality, you must be authenticated. This is a deliberate f
 
 The chat window includes an opt-in **Use agent example (tool use)** checkbox.
 It sends `"agent": true` with the request and runs a small
-[OpenAI Agents SDK](https://github.com/openai/openai-agents-python) agent with a
-`get_local_time` tool. The checkbox lists every registered tool, because the
-option enables all of them. While a tool runs, the UI shows a progress row, then
-the assistant's answer streams in as usual.
+[OpenAI Agents SDK](https://github.com/openai/openai-agents-python) agent with
+`get_local_time` and `random_number` tools. The checkbox lists every registered
+tool, because the option enables all of them. While a tool runs, the UI shows a
+progress row, then the assistant's answer streams in as usual.
 
 The default chat path is unchanged when the checkbox is off. The agent uses the
 same `OPENAI_BASE_URL_MBOT` and model configuration as the regular chat path.
