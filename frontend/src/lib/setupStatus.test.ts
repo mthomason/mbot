@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+	buildFrontendEnv,
+	buildRootEnv,
 	checkPublicConfig,
 	fetchBackendStatus,
 	frontendEnvTemplate,
 	isPublicConfigComplete,
 	mapBackendStatus,
-	parseBackendStatus
+	parseBackendStatus,
+	showEnvForms
 } from './setupStatus';
 
 afterEach(() => {
@@ -53,6 +56,54 @@ describe('checkPublicConfig', () => {
 
 	it('is complete when every required value is set', () => {
 		expect(isPublicConfigComplete(checkPublicConfig(VALID_ENV))).toBe(true);
+	});
+});
+
+describe('env builders', () => {
+	it('builds the root file with comments and defaults', () => {
+		const text = buildRootEnv({
+			openaiApiKey: 'sk-test',
+			googleProjectId: 'my-project',
+			model: '',
+			baseUrl: ''
+		});
+		expect(text).toContain('OPENAI_API_KEY_MBOT=sk-test');
+		expect(text).toContain('GOOGLE_PROJECT_ID_MBOT=my-project');
+		expect(text).toContain('AI_MODEL_CHAT_FAST=gpt-4o-mini');
+		expect(text).toContain('# OPENAI_BASE_URL_MBOT=');
+	});
+
+	it('uses placeholders for blank required values', () => {
+		expect(
+			buildRootEnv({
+				openaiApiKey: '',
+				googleProjectId: '',
+				model: '',
+				baseUrl: ''
+			})
+		).toContain('OPENAI_API_KEY_MBOT=sk-xxxxxxxxxxxxxxxxxxxxxxxx');
+	});
+
+	it('builds the frontend file', () => {
+		const text = buildFrontendEnv({
+			apiKey: 'real-key',
+			authDomain: 'real.firebaseapp.com',
+			projectId: 'real-project',
+			storageBucket: 'real.appspot.com',
+			messagingSenderId: '123456789012',
+			appId: '1:123456789012:web:abc',
+			measurementId: 'G-TEST'
+		});
+		expect(text).toContain('VITE_FIREBASE_API_KEY=real-key');
+		expect(text).toContain('VITE_FIREBASE_PROJECT_ID=real-project');
+	});
+});
+
+describe('showEnvForms', () => {
+	it('is visible in dev and under the E2E bypass only', () => {
+		expect(showEnvForms({ DEV: true })).toBe(true);
+		expect(showEnvForms({ DEV: false, VITE_E2E_AUTH_BYPASS: '1' })).toBe(true);
+		expect(showEnvForms({ DEV: false })).toBe(false);
 	});
 });
 

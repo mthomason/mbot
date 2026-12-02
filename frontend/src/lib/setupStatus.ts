@@ -112,6 +112,95 @@ export function frontendEnvTemplate(): string {
 	].join("\n");
 }
 
+export interface RootEnvValues {
+	openaiApiKey: string;
+	googleProjectId: string;
+	model: string;
+	baseUrl: string;
+}
+
+export interface FrontendEnvValues {
+	apiKey: string;
+	authDomain: string;
+	projectId: string;
+	storageBucket: string;
+	messagingSenderId: string;
+	appId: string;
+	measurementId: string;
+}
+
+const ROOT_PLACEHOLDERS = {
+	openaiApiKey: "sk-xxxxxxxxxxxxxxxxxxxxxxxx",
+	googleProjectId: "my-firebase-project-id",
+	model: "gpt-4o-mini"
+};
+
+function exampleFor(envKey: string): string {
+	return PUBLIC_FIELDS.find((field) => field.envKey === envKey)?.example ?? "";
+}
+
+/**
+ * @description
+ * Build a root .env file from user-entered values. Blank required values
+ * fall back to the example placeholders the detector recognizes.
+ * @param {RootEnvValues} values
+ * @returns {string}
+ */
+export function buildRootEnv(values: RootEnvValues): string {
+	const apiKey: string = values.openaiApiKey.trim() || ROOT_PLACEHOLDERS.openaiApiKey;
+	const projectId: string =
+		values.googleProjectId.trim() || ROOT_PLACEHOLDERS.googleProjectId;
+	const model: string = values.model.trim() || ROOT_PLACEHOLDERS.model;
+	const baseUrl: string = values.baseUrl.trim();
+
+	return [
+		"# Copy to .env in the repository root.",
+		`OPENAI_API_KEY_MBOT=${apiKey}`,
+		`GOOGLE_PROJECT_ID_MBOT=${projectId}`,
+		`AI_MODEL_CHAT_FAST=${model}`,
+		baseUrl
+			? `OPENAI_BASE_URL_MBOT=${baseUrl}`
+			: "# OPENAI_BASE_URL_MBOT="
+	].join("\n");
+}
+
+/**
+ * @description
+ * Build a frontend/.env file. Blank values fall back to the examples, so the
+ * template remains recognizable as placeholders.
+ * @param {FrontendEnvValues} values
+ * @returns {string}
+ */
+export function buildFrontendEnv(values: FrontendEnvValues): string {
+	const line = (envKey: string, value: string): string =>
+		`${envKey}=${value.trim() || exampleFor(envKey)}`;
+
+	return [
+		"# Copy to frontend/.env. Values come from your Firebase project settings.",
+		line("VITE_FIREBASE_API_KEY", values.apiKey),
+		line("VITE_FIREBASE_AUTH_DOMAIN", values.authDomain),
+		line("VITE_FIREBASE_PROJECT_ID", values.projectId),
+		line("VITE_FIREBASE_STORAGE_BUCKET", values.storageBucket),
+		line("VITE_FIREBASE_MESSAGING_SENDER_ID", values.messagingSenderId),
+		line("VITE_FIREBASE_APP_ID", values.appId),
+		line("VITE_FIREBASE_MEASUREMENT_ID", values.measurementId)
+	].join("\n");
+}
+
+/**
+ * @description
+ * The env forms are a development aid: dev builds and the E2E test build.
+ * Production builds render the templates only.
+ * @param {{ DEV?: boolean; VITE_E2E_AUTH_BYPASS?: string }} env
+ * @returns {boolean}
+ */
+export function showEnvForms(env: {
+	DEV?: boolean;
+	VITE_E2E_AUTH_BYPASS?: string;
+}): boolean {
+	return Boolean(env.DEV) || env.VITE_E2E_AUTH_BYPASS === "1";
+}
+
 /**
  * @description
  * Classify the public Firebase config without exposing any values.
