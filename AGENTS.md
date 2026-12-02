@@ -220,8 +220,8 @@ a backend startup smoke test). Run the same commands before opening a PR.
 - `README.md` is canonical. Update it for user-facing changes, then regenerate
   `docs/index.md` with `scripts/build_docs_site.sh`. `docs/index.md` is
   gitignored and must not be edited by hand.
-- `frontend/README.md` is stale `create-svelte` boilerplate; do not treat it as
-  project documentation.
+- `frontend/README.md` documents the frontend architecture and development
+  workflow. Update it when frontend behavior or extension points change.
 
 ## Do not
 
