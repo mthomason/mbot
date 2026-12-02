@@ -12,7 +12,7 @@
 
 	let backendStatus: BackendSetupStatus | null = null;
 	let backendChecked: boolean = false;
-	let complete: boolean = false;
+	let complete: boolean;
 	let pollTimer: ReturnType<typeof setInterval> | null = null;
 
 	const STATE_LABELS: Record<CheckState, string> = {
