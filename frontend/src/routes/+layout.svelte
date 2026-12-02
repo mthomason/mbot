@@ -10,6 +10,7 @@
 	import LeftNavBar from '../components/LeftNavBar.svelte';
 	import LightSwitch from '../components/LightSwitch.svelte';
 	import SetupPanel from '../components/SetupPanel.svelte';
+	import SetupBanner from '../components/SetupBanner.svelte';
 	import { isPublicConfigReady } from '../lib/setupStatus.ts';
 
 	const animBackdrop = 'transition transition-discrete opacity-0 starting:data-[state=open]:opacity-0 data-[state=open]:opacity-100';
@@ -73,6 +74,10 @@
 				<Login />
 			</div>
 		</AppBar>
+
+		{#if isPublicConfigReady}
+			<SetupBanner />
+		{/if}
 
 		<!-- MAIN CONTENT ROW -->
 		<div class="flex flex-1">
