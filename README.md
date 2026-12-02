@@ -189,6 +189,10 @@ configuration loads the root `.env`; when starting uvicorn from a shell, pass
 the examples are treated as placeholders, and the running app's `/setup` page
 lists exactly what is still missing.
 
+In development, `/setup` can also prepare copy/downloadable `.env` files; those
+values stay in your browser and are never sent to a server. A dismissible banner
+appears in the app when only the backend configuration is incomplete.
+
 ### Step 1: Backend Environment Variables
 
 To configure your *backend* environment variables, create a `.env` file in the *__root__ directory* of the project with the following structure:

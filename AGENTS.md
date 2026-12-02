@@ -93,7 +93,7 @@ a backend startup smoke test). Run the same commands before opening a PR.
 | Add or change an API endpoint | `backend/app/api/v1/endpoints/`; routers are included in `backend/main.py` |
 | Add an agent tool | `backend/app/agents/tools/`; register it in `CHAT_AGENT_TOOLS` in `backend/app/agents/chat_agent.py` |
 | Change auth behavior | `frontend/src/stores/auth.store.ts`, `frontend/src/components/Login.svelte`, `backend/mserv/utilities/firebase_token_verifier.py` |
-| Change setup detection or the setup page | `backend/app/api/v1/endpoints/setup.py`, `backend/mserv/settings.py`, `frontend/src/lib/setupStatus.ts`, `frontend/src/components/SetupPanel.svelte` |
+| Change setup detection or the setup page | `backend/app/api/v1/endpoints/setup.py`, `backend/mserv/settings.py`, `frontend/src/lib/setupStatus.ts`, `frontend/src/components/SetupPanel.svelte`, `frontend/src/components/SetupBanner.svelte` |
 | Change server config/CORS | `backend/config.json`, `backend/mserv/mbot_config.py` |
 
 ## Architecture notes
@@ -116,6 +116,17 @@ a backend startup smoke test). Run the same commands before opening a PR.
 - The frontend guards Firebase initialization behind the public config check:
   when any required `VITE_FIREBASE_*` value is missing or a placeholder, the
   layout renders `SetupPanel` instead of the app shell.
+- `SetupPanel` can prepare copy/downloadable `.env` files, but only when
+  `import.meta.env.DEV` or `VITE_E2E_AUTH_BYPASS=1`. The values never leave the
+  browser, and production builds render templates only.
+- `SetupBanner` checks the status once when the app shell mounts. It stays
+  hidden when the fetch fails or the backend is complete, and it skips
+  `/setup`.
+- `BackendUnreachableError` from `ChatClient` is the only error that maps to
+  the "Cannot reach the backend" chat message; parser and state errors keep
+  their own messages.
+- `parseBackendStatus` validates `/setup/status`; a malformed 200 is treated as
+  unreachable instead of crashing the panel.
 - The chat endpoint streams newline-delimited JSON (NDJSON) records. Agent
   events are translated into `tool_start` / `tool_end` records; see
   `backend/app/agents/README.md` for the full record table and the steps to add
@@ -223,6 +234,11 @@ a backend startup smoke test). Run the same commands before opening a PR.
   the 401-first ordering are covered in `backend/tests/test_api.py`. CI also
   starts the backend with no credentials and asserts `/health` is 200, `/chat`
   is 401 without a token, and `/chat` is 503 with a dummy bearer.
+- The setup forms, banner, and mismatch states are covered by
+  `frontend/tests/setup.spec.ts` and `frontend/tests/setup-banner.spec.ts`.
+  Unit tests cover the env builders, response parser, mismatch helper, and
+  transport error in `frontend/src/lib/setupStatus.test.ts` and
+  `frontend/src/lib/ChatClient.test.ts`.
 - History tests get a fresh SQLite file per test: the client fixtures set
   `MBOT_SQLITE_PATH` before `TestClient` enters the lifespan, and the `store`
   fixture builds a `ConversationStore` on `tmp_path` for direct store tests.

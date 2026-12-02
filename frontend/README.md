@@ -166,9 +166,20 @@ complete. This keeps a keyless first run from throwing `auth/invalid-api-key`.
   five seconds, plus a **Recheck** button. When the backend is unreachable the
   page shows the uvicorn command.
 - Firebase and OpenAI console steps, environment templates, and run commands.
+- A project-ID mismatch warning when `VITE_FIREBASE_PROJECT_ID` differs from
+  the backend's `firebase_project_id` (see `projectIdMismatch`).
+- In dev builds only, copy/download forms built by `buildRootEnv` and
+  `buildFrontendEnv`. `showEnvForms` gates them on `import.meta.env.DEV` or the
+  E2E bypass; values stay in the browser.
 
 The page never sends or stores credentials. `fetchBackendStatus` returns `null`
-for an unreachable or non-OK backend so the page can show a "not running" state.
+for an unreachable, non-OK, or malformed backend response (`parseBackendStatus`
+validates the shape) so the page can show a "not running" state.
+
+`SetupBanner` is rendered by the layout when public config is ready. It checks
+the backend status once, shows a dismissible "Some setup is still required"
+banner when the backend reports incomplete, and stays hidden when the fetch
+fails. It skips `/setup` itself.
 
 ### End-to-end auth seam
 
@@ -207,8 +218,8 @@ Vitest covers the pure layers:
 - `src/lib/ChatClient.test.ts` — request payloads, auth headers, response
   mapping.
 - `src/lib/MessageBuilder.test.ts` — Markdown block building.
-- `src/lib/setupStatus.test.ts` — public-config states, backend mapping, and
-  fetch failure.
+- `src/lib/setupStatus.test.ts` — public-config states, env builders, response
+  parsing, project-id mismatch, and fetch failure.
 - `src/stores/auth.store.test.ts` — Firebase is skipped when public config is
   incomplete.
 
@@ -226,8 +237,10 @@ detail, and delete endpoints as well as `POST /chat`. Use the helper in
 
 Covered flows include streaming, the agent tool display, the history sidebar,
 transcript replay, resume, delete, Back/Forward, sign-out reset, a stale resume
-target after the server returns 404, and the setup page's incomplete, complete,
-unreachable, and recheck states.
+target after the server returns 404, the setup page's incomplete, complete,
+unreachable, recheck, download, and mismatch states, and the setup banner's
+visible, hidden, failed-fetch, dismissed, and `/setup` states. Setup coverage
+lives in `tests/setup.spec.ts` and `tests/setup-banner.spec.ts`.
 
 ## Extending the frontend
 
