@@ -13,6 +13,10 @@ DEFAULT_MODEL: str = "gpt-4o-mini"
 OPENAI_KEY_EXAMPLES: tuple[str, ...] = ("sk-xxxxxxxxxxxxxxxxxxxxxxxx",)
 FIREBASE_PROJECT_ID_EXAMPLES: tuple[str, ...] = ("my-firebase-project-id",)
 
+SETUP_INCOMPLETE_DETAIL: str = (
+	"Backend setup is incomplete. Open /setup for instructions."
+)
+
 ValueState = Literal["missing", "placeholder", "set", "default"]
 
 _PLACEHOLDER_SECRET = re.compile(r"sk-x+", re.IGNORECASE)
