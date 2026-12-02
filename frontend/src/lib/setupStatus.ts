@@ -155,6 +155,7 @@ export function buildRootEnv(values: RootEnvValues): string {
 
 	return [
 		"# Copy to .env in the repository root.",
+		"# Any OpenAI-compatible provider works; set OPENAI_BASE_URL_MBOT for non-OpenAI services.",
 		`OPENAI_API_KEY_MBOT=${apiKey}`,
 		`GOOGLE_PROJECT_ID_MBOT=${projectId}`,
 		`AI_MODEL_CHAT_FAST=${model}`,

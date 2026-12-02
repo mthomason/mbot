@@ -5,7 +5,7 @@
 
 ## Overview
 
-**mbot** is an open-source starter project for building AI-powered chatbot applications. Combining a modern tech stack of **Svelte** for the frontend and **FastAPI** for the backend, it provides Firebase authentication and integrates seamlessly with OpenAI APIs.  It should work with any of the major AI providers.
+**mbot** is an open-source starter project for building AI-powered chatbot applications. Combining a modern tech stack of **Svelte** for the frontend and **FastAPI** for the backend, it provides Firebase authentication and works with any provider that exposes an OpenAI-compatible Chat Completions API. That includes OpenAI, DeepSeek, Google Gemini, and 100+ other services — switching providers means changing the base URL, API key, and model name, not the application code.
 
 This project currently uses the following tools and packages on the frontend:
 
@@ -20,14 +20,14 @@ The backend is build using the following:
 
 - [Python3](https://docs.python.org/3.13/) for the backend
 - [FastAPI](https://fastapi.tiangolo.com/) for backend server
-- [OpenAI-Python](https://github.com/openai/openai-python) for chat completions (_works with other services like Google Gemini_)
+- [OpenAI-Python](https://github.com/openai/openai-python) for chat completions against any OpenAI-compatible provider (OpenAI, DeepSeek, Google Gemini, and others)
 - [OpenAI Agents SDK](https://github.com/openai/openai-agents-python) for the opt-in tool-using agent example
 
 This project is designed for:
 
 - **AI startup enthusiasts** building chat applications.
 - **Developers** exploring Svelte and FastAPI.
-- **Hobbyists** experimenting with OpenAI's GPT models.
+- **Hobbyists** experimenting with OpenAI-compatible chat models.
 
 ## Quick Start
 
@@ -74,12 +74,17 @@ Steps:
    console steps.
 
 Credentials (ask me; never invent them):
-- OPENAI_API_KEY_MBOT: an OpenAI API key. Usage may incur costs.
+- OPENAI_API_KEY_MBOT: a key for my model provider. Any OpenAI-compatible
+  service works, including OpenAI, DeepSeek, and Google Gemini. Usage may incur
+  costs. For a non-OpenAI provider, also set OPENAI_BASE_URL_MBOT and
+  AI_MODEL_CHAT_FAST. Examples: DeepSeek uses
+  https://api.deepseek.com/v1 with deepseek-chat; Google Gemini uses
+  https://generativelanguage.googleapis.com/v1beta/openai/ with a Gemini model.
 - Firebase: create a project at https://console.firebase.google.com, enable
   Google sign-in, add a Web app, and copy its config. VITE_FIREBASE_PROJECT_ID
   must equal GOOGLE_PROJECT_ID_MBOT.
 If I provide values, write them into .env and frontend/.env. Never echo the
-OpenAI key. If I do not have them, stop and tell me which steps remain.
+provider API key. If I do not have them, stop and tell me which steps remain.
 
 After editing an .env file, restart the affected server and recheck /setup.
 
@@ -90,7 +95,9 @@ need to do.
 ## Features
 
 - Modern Frontend: Built with SvelteKit for reactive UI.
-- FastAPI Backend: Async API integration with OpenAI.
+- FastAPI Backend: Async API integration with OpenAI-compatible services.
+- Provider-Flexible: Any OpenAI-compatible Chat Completions API works; change
+  the base URL, key, and model to switch providers.
 - Secure Authentication: Firebase for user authentication.
 - Saved Chat History: Per-user conversations persisted in SQLite, with resume,
   delete, deep links, and tool-activity replay.
@@ -126,8 +133,9 @@ need to do.
     Install from [Python's official site](https://www.python.org).
 3. Firebase Project
     Create a Firebase project for authentication (free tier is sufficient).
-4. OpenAI API Key
-    Obtain an API key from [OpenAI's platform](https://platform.openai.com).
+4. Model Provider API Key
+    Obtain a key from [OpenAI's platform](https://platform.openai.com) or
+    another OpenAI-compatible provider, such as DeepSeek or Google Gemini.
 
 ### Installation
 
@@ -199,14 +207,25 @@ To configure your *backend* environment variables, create a `.env` file in the *
 
 ```bash
 # Used for Firebase authentication
-GOOGLE_PROJECT_ID_MBOT=my-firebase-project-id 
+GOOGLE_PROJECT_ID_MBOT=my-firebase-project-id
 
-# Used for OpenAI services
+# Key for your model provider (OpenAI or any OpenAI-compatible service)
 OPENAI_API_KEY_MBOT=sk-xxxxxxxxxxxxxxxxxxxx
+
+# Optional: non-OpenAI provider base URL and model
+# OPENAI_BASE_URL_MBOT=https://api.deepseek.com/v1
+# AI_MODEL_CHAT_FAST=deepseek-chat
 ```
 
 - **GOOGLE_PROJECT_ID_MBOT**: Your Firebase project ID, used for authentication.
-- **OPENAI_API_KEY_MBOT**: Your API key for OpenAI services. Remember that usage may incur costs.
+- **OPENAI_API_KEY_MBOT**: Your API key for the model provider. Any
+  OpenAI-compatible service works; remember that usage may incur costs.
+- **OPENAI_BASE_URL_MBOT**: Optional. Leave it empty for OpenAI. For another
+  provider, use its OpenAI-compatible base URL — for example DeepSeek's
+  `https://api.deepseek.com/v1` or Gemini's
+  `https://generativelanguage.googleapis.com/v1beta/openai/`.
+- **AI_MODEL_CHAT_FAST**: The provider's model ID, such as `gpt-4o-mini`,
+  `deepseek-chat`, or a Gemini model. Check the provider's current model list.
 
 Chat history is stored in SQLite. The default location is
 `backend/data/mbot.sqlite3`, configured by
@@ -233,6 +252,19 @@ VITE_FIREBASE_MEASUREMENT_ID=G-ABCDEF7890
 ```
 
 Note that `VITE_FIREBASE_PROJECT_ID` is the same value as `GOOGLE_PROJECT_ID_MBOT` in the backend.
+
+### Provider compatibility
+
+The default chat path and the opt-in agent both use the Chat Completions API
+(the agent uses `OpenAIChatCompletionsModel`), so they work with any provider
+that implements it. The agent example additionally needs tool-calling support.
+
+Streaming granularity depends on the provider. OpenAI typically sends
+token-sized deltas, while DeepSeek and some Gemini endpoints may send larger
+chunks. The NDJSON stream and UI handle either; the difference is how smoothly
+the text appears, not whether responses work.
+
+Base URLs and model IDs change over time, so use the provider's documentation.
 
 ## Running the Project
 
@@ -486,6 +518,8 @@ chat.
 
 The default chat path is unchanged when the checkbox is off. The agent uses the
 same `OPENAI_BASE_URL_MBOT` and model configuration as the regular chat path.
+It uses `OpenAIChatCompletionsModel`, so it follows the provider selection
+above; the provider must support tool calling for the agent example.
 
 See [`backend/app/agents/README.md`](https://github.com/mthomason/mbot/blob/master/backend/app/agents/README.md)
 for the module layout and a step-by-step guide to adding another tool. A new tool that

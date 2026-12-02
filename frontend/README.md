@@ -165,7 +165,8 @@ complete. This keeps a keyless first run from throwing `auth/invalid-api-key`.
 - Backend checks polled from `GET http://localhost:8000/setup/status` every
   five seconds, plus a **Recheck** button. When the backend is unreachable the
   page shows the uvicorn command.
-- Firebase and OpenAI console steps, environment templates, and run commands.
+- Firebase and model-provider console steps (any OpenAI-compatible provider),
+  environment templates, and run commands.
 - A project-ID mismatch warning when `VITE_FIREBASE_PROJECT_ID` differs from
   the backend's `firebase_project_id` (see `projectIdMismatch`).
 - In dev builds only, copy/download forms built by `buildRootEnv` and

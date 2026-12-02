@@ -60,7 +60,7 @@ def setup_status(request: Request) -> SetupStatusResponse:
 	checks: list[SetupCheck] = [
 		SetupCheck(
 			id="openai_api_key",
-			label="OpenAI API key",
+			label="Provider API key",
 			required=True,
 			state=value_state(settings.api_key, examples=OPENAI_KEY_EXAMPLES),
 		),
@@ -78,7 +78,7 @@ def setup_status(request: Request) -> SetupStatusResponse:
 		),
 		SetupCheck(
 			id="openai_base_url",
-			label="OpenAI base URL",
+			label="Provider base URL",
 			required=False,
 			state=_base_url_state(settings.base_url),
 		),
