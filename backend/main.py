@@ -12,7 +12,7 @@ import json
 from app.api.v1.endpoints import chat, conversations, setup
 from mserv.mbot_config import MBotConfig, FastApiConnSettings
 from mserv.mbot_delegate import MbotDelegate
-from mserv.settings import SETUP_INCOMPLETE_DETAIL, is_chat_configured
+from mserv.settings import missing_required_settings
 
 appdelegate: MbotDelegate = MbotDelegate()
 loaded: bool = appdelegate.load()
@@ -34,8 +34,12 @@ fastapi_app.include_router(chat.router)
 fastapi_app.include_router(conversations.router)
 fastapi_app.include_router(setup.router)
 
-if not is_chat_configured():
-	logging.getLogger(__name__).warning(SETUP_INCOMPLETE_DETAIL)
+missing_settings = missing_required_settings()
+if missing_settings:
+	logging.getLogger(__name__).warning(
+		"Backend setup is incomplete; missing: %s. Open /setup for instructions.",
+		", ".join(missing_settings),
+	)
 
 @fastapi_app.get("/")
 def read_root() -> dict[str, str]:

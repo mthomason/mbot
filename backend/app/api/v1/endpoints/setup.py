@@ -4,6 +4,7 @@
 """Read-only first-run configuration status for the setup page."""
 
 from typing import Literal
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
@@ -40,9 +41,11 @@ class SetupStatusResponse(BaseModel):
 
 
 def _base_url_state(value: str) -> CheckState:
-	if not value.strip():
+	normalized = value.strip()
+	if not normalized:
 		return "default"
-	if not value.startswith(("http://", "https://")):
+	parsed = urlsplit(normalized)
+	if parsed.scheme not in ("http", "https") or not parsed.netloc:
 		return "invalid"
 	return "set"
 

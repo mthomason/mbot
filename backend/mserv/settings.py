@@ -63,11 +63,16 @@ def value_state(
 	return "set"
 
 
+def missing_required_settings() -> list[str]:
+	"""Return the environment variables chat still needs, in stable order."""
+	missing: list[str] = []
+	if value_state(provider_settings().api_key, examples=OPENAI_KEY_EXAMPLES) != "set":
+		missing.append("OPENAI_API_KEY_MBOT")
+	if value_state(google_project_id(), examples=FIREBASE_PROJECT_ID_EXAMPLES) != "set":
+		missing.append("GOOGLE_PROJECT_ID_MBOT")
+	return missing
+
+
 def is_chat_configured() -> bool:
 	"""True when chat has both a real API key and a real project id."""
-	return (
-		value_state(provider_settings().api_key, examples=OPENAI_KEY_EXAMPLES)
-		== "set"
-		and value_state(google_project_id(), examples=FIREBASE_PROJECT_ID_EXAMPLES)
-		== "set"
-	)
+	return not missing_required_settings()

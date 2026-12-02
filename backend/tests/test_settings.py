@@ -39,3 +39,19 @@ def test_is_chat_configured_requires_key_and_project(monkeypatch):
 	monkeypatch.setenv("OPENAI_API_KEY_MBOT", "sk-live")
 	monkeypatch.setenv("GOOGLE_PROJECT_ID_MBOT", "my-firebase-project-id")
 	assert settings.is_chat_configured() is False
+
+
+def test_missing_required_settings_names_unset_values(monkeypatch):
+	monkeypatch.setenv("OPENAI_API_KEY_MBOT", "sk-live")
+	monkeypatch.delenv("GOOGLE_PROJECT_ID_MBOT", raising=False)
+	assert settings.missing_required_settings() == ["GOOGLE_PROJECT_ID_MBOT"]
+
+	monkeypatch.delenv("OPENAI_API_KEY_MBOT", raising=False)
+	assert settings.missing_required_settings() == [
+		"OPENAI_API_KEY_MBOT",
+		"GOOGLE_PROJECT_ID_MBOT",
+	]
+
+	monkeypatch.setenv("OPENAI_API_KEY_MBOT", "sk-live")
+	monkeypatch.setenv("GOOGLE_PROJECT_ID_MBOT", "my-project")
+	assert settings.missing_required_settings() == []

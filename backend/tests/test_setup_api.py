@@ -40,3 +40,19 @@ def test_setup_status_is_complete_with_valid_values(client, monkeypatch):
 	assert body["firebase_project_id"] == "my-project"
 	assert states["ai_model_chat_fast"] == "default"
 	assert states["database"] == "ok"
+
+
+def test_setup_status_rejects_degenerate_base_urls(client, monkeypatch):
+	monkeypatch.setenv("OPENAI_API_KEY_MBOT", "sk-live")
+	monkeypatch.setenv("GOOGLE_PROJECT_ID_MBOT", "my-project")
+
+	for value, expected in [
+		("", "default"),
+		("not-a-url", "invalid"),
+		("http://", "invalid"),
+		("https://example.test/v1", "set"),
+	]:
+		monkeypatch.setenv("OPENAI_BASE_URL_MBOT", value)
+		body = client.get("/setup/status").json()
+		states = {check["id"]: check["state"] for check in body["checks"]}
+		assert states["openai_base_url"] == expected
