@@ -123,8 +123,14 @@ def build_chat_agent(
 	)
 
 
-async def stream_agent_events(agent: Agent, message: str) -> AsyncIterator[AgentEvent]:
+async def stream_agent_events(
+	agent: Agent, messages: list[dict[str, str]]
+) -> AsyncIterator[AgentEvent]:
 	"""Run the agent and yield semantic events while it works.
+
+	``messages`` is the prior user/assistant history plus the new prompt. The
+	Agent's ``instructions`` supply the system prompt, so callers should not
+	include one here.
 
 	The endpoint consumes this iterator; keeping the SDK event types here means
 	the HTTP layer only has to map a small, stable event vocabulary to NDJSON.
@@ -134,7 +140,7 @@ async def stream_agent_events(agent: Agent, message: str) -> AsyncIterator[Agent
 	# requests never share mutable SDK state.
 	result = Runner.run_streamed(
 		agent,
-		input=message,
+		input=messages,
 		run_config=RunConfig(tracing_disabled=True),
 	)
 	tool_names_by_call_id: dict[str, str] = {}

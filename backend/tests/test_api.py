@@ -3,7 +3,23 @@ import json
 from types import SimpleNamespace
 
 import main
+from app.api.v1 import dependencies
 from app.api.v1.endpoints import chat
+
+
+def _chunk(content, finish_reason=None):
+	return SimpleNamespace(
+		choices=[
+			SimpleNamespace(
+				delta=SimpleNamespace(content=content),
+				finish_reason=finish_reason,
+			)
+		]
+	)
+
+
+def _events(response):
+	return [json.loads(line) for line in response.text.strip().splitlines()]
 
 
 def test_health(client):
@@ -42,7 +58,9 @@ def test_chat_returns_401_when_token_verification_fails(client, monkeypatch):
 	def raise_verification_error(self, token):
 		raise ValueError("bad token")
 
-	monkeypatch.setattr(chat.FirebaseTokenVerifier, "get_user_id", raise_verification_error)
+	monkeypatch.setattr(
+		dependencies.FirebaseTokenVerifier, "get_user_id", raise_verification_error
+	)
 
 	response = client.post(
 		"/chat",
@@ -68,19 +86,10 @@ def test_chat_rejects_oversized_message(authed_client):
 
 
 def test_chat_streams_ndjson(authed_client, monkeypatch):
-	class Chunk:
-		def __init__(self, content, finish_reason=None):
-			self.choices = [
-				SimpleNamespace(
-					delta=SimpleNamespace(content=content),
-					finish_reason=finish_reason
-				)
-			]
-
-	async def fake_response(message):
+	async def fake_response(messages):
 		async def generate():
-			yield Chunk("Hello")
-			yield Chunk(" world", "stop")
+			yield _chunk("Hello")
+			yield _chunk(" world", "stop")
 
 		return generate()
 
@@ -91,14 +100,74 @@ def test_chat_streams_ndjson(authed_client, monkeypatch):
 	assert response.status_code == 200
 	assert response.headers["content-type"].startswith("application/x-ndjson")
 
-	events = [json.loads(line) for line in response.text.strip().splitlines()]
+	events = _events(response)
 	assert [event["content"] for event in events] == ["Hello", " world"]
 	assert events[-1]["is_end"] is True
 	assert all(event["user_id"] == "test-user" for event in events)
+	assert events[0]["conversation_id"]
+	assert all(event["conversation_id"] == events[0]["conversation_id"] for event in events)
+
+
+def test_chat_reuses_history_when_a_conversation_is_resumed(
+	authed_client, monkeypatch
+):
+	captured_messages: list[list[dict[str, str]]] = []
+
+	async def fake_response(messages):
+		captured_messages.append(messages)
+
+		async def generate():
+			yield _chunk("Answer", "stop")
+
+		return generate()
+
+	monkeypatch.setattr(chat, "get_chat_response_async", fake_response)
+
+	first = authed_client.post("/chat", json={"message": "First prompt"})
+	conversation_id = _events(first)[0]["conversation_id"]
+
+	second = authed_client.post(
+		"/chat",
+		json={"message": "Follow up", "conversation_id": conversation_id},
+	)
+	second_events = _events(second)
+
+	assert second.status_code == 200
+	assert second_events[0]["conversation_id"] == conversation_id
+	assert captured_messages[1] == [
+		{"role": "system", "content": "You are a helpful assistant."},
+		{"role": "user", "content": "First prompt"},
+		{"role": "assistant", "content": "Answer"},
+		{"role": "user", "content": "Follow up"},
+	]
+
+
+def test_chat_rejects_another_users_conversation(
+	authed_client, switch_user, monkeypatch
+):
+	async def fake_response(messages):
+		async def generate():
+			yield _chunk("Answer", "stop")
+
+		return generate()
+
+	monkeypatch.setattr(chat, "get_chat_response_async", fake_response)
+
+	first = authed_client.post("/chat", json={"message": "Private"})
+	conversation_id = _events(first)[0]["conversation_id"]
+
+	switch_user("other-user")
+	response = authed_client.post(
+		"/chat",
+		json={"message": "Intruder", "conversation_id": conversation_id},
+	)
+
+	assert response.status_code == 404
 
 
 def test_openai_request_uses_configured_model(monkeypatch):
 	captured = {}
+	messages = [{"role": "user", "content": "hi"}]
 
 	class FakeCompletions:
 		async def create(self, **kwargs):
@@ -110,10 +179,9 @@ def test_openai_request_uses_configured_model(monkeypatch):
 	)
 	monkeypatch.setattr(chat, "async_openai_client", fake_client)
 
-	result = asyncio.run(chat.get_chat_response_async("hi"))
+	result = asyncio.run(chat.get_chat_response_async(messages))
 
 	assert result == "fake-stream"
 	assert captured["model"] == "test-model"
 	assert captured["stream"] is True
-	assert captured["messages"][-1] == {"role": "user", "content": "hi"}
-	assert captured["messages"][0]["role"] == "system"
+	assert captured["messages"] == messages

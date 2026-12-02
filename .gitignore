@@ -30,6 +30,12 @@ node_modules
 *.tmp
 *.orig
 
+# Local SQLite chat history
+backend/data/
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+
 # VSCode settings and local history
 .history/
 
