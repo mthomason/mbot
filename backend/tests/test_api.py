@@ -206,6 +206,58 @@ def test_chat_persists_partial_answer_when_the_provider_fails(
 	assert messages[1]["content"] == "Partial"
 
 
+def test_chat_serializes_turns_on_one_conversation(store, monkeypatch):
+	conversation = store.create_conversation("user-a", "Serialized")
+	captured: list[list[dict[str, str]]] = []
+
+	async def fake_response(messages):
+		captured.append(messages)
+
+		async def generate():
+			yield _chunk("Reply", "stop")
+
+		return generate()
+
+	monkeypatch.setattr(chat, "get_chat_response_async", fake_response)
+
+	async def consume(response):
+		async for _ in response.body_iterator:
+			pass
+
+	async def run():
+		first = await chat.chat_endpoint_async(
+			chat.ChatMessage(message="one", conversation_id=conversation.id),
+			"user-a",
+			store,
+		)
+		second_task = asyncio.create_task(
+			chat.chat_endpoint_async(
+				chat.ChatMessage(message="two", conversation_id=conversation.id),
+				"user-a",
+				store,
+			)
+		)
+
+		# The second request blocks on the turn lock until the first stream is
+		# fully consumed.
+		await consume(first)
+		second = await second_task
+		await consume(second)
+
+	asyncio.run(run())
+
+	assert captured[1] == [
+		{"role": "system", "content": "You are a helpful assistant."},
+		{"role": "user", "content": "one"},
+		{"role": "assistant", "content": "Reply"},
+		{"role": "user", "content": "two"},
+	]
+	assert [
+		message.content
+		for message in store.list_messages("user-a", conversation.id)
+	] == ["one", "Reply", "two", "Reply"]
+
+
 def test_openai_request_uses_configured_model(monkeypatch):
 	captured = {}
 	messages = [{"role": "user", "content": "hi"}]
